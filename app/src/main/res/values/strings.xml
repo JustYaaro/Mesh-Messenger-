@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Mesh Messenger</string>
+    <string name="my_id_label">My ID — share this so people can message you</string>
+    <string name="your_name_hint">Your display name</string>
+    <string name="save">Save</string>
+    <string name="copy_id">Copy ID</string>
+    <string name="share_id">Share ID</string>
+    <string name="add_contact_title">Add contact</string>
+    <string name="contact_id_hint">Contact ID (e.g. K7X2-9QPD)</string>
+    <string name="contact_name_hint">Contact name</string>
+    <string name="add">Add</string>
+    <string name="contacts_title">Contacts</string>
+    <string name="no_contacts">No contacts yet. Add someone by their ID above.</string>
+    <string name="honest_note">Mesh Messenger works only when other Mesh Messenger phones are nearby — there is no internet and no server. Messages hop phone-to-phone, so the more people nearby have the app, the further messages can travel. Bluetooth must stay on.</string>
+    <string name="message_hint">Type a message…</string>
+    <string name="send">Send</string>
+    <string name="service_title">Mesh Messenger is active</string>
+    <string name="service_text">Listening for nearby Mesh Messenger phones</string>
+</resources>

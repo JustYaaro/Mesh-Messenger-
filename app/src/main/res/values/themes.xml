@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.MeshMessenger" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/mesh_teal</item>
+        <item name="colorPrimaryDark">@color/mesh_teal_dark</item>
+    </style>
+</resources>
