@@ -12,7 +12,11 @@ data class Contact(
     val pinned: Boolean = false,
     val archived: Boolean = false,
     val muted: Boolean = false,
-    val blocked: Boolean = false
+    val blocked: Boolean = false,
+    /** Base64 X.509 EC public key, once exchanged via profile or QR. */
+    val pubKey: String = "",
+    /** User-visible security notice (e.g. key changed), "" when none. */
+    val securityNotice: String = ""
 ) {
     /** Name the user saved wins; otherwise the name they shared via profile. */
     fun displayName(): String =
@@ -40,8 +44,29 @@ data class ChatMessage(
     val replyToUid: String = "",
     val replyToText: String = "",
     /** Full wire payload for outgoing messages, so retries resend identically. */
-    val payload: String = ""
+    val payload: String = "",
+    /** Group chats: who sent this (Mesh ID + display name at send time). */
+    val senderId: String = "",
+    val senderName: String = "",
+    /** Group chats: member IDs that acked delivery of this message. */
+    val ackedBy: List<String> = emptyList()
 )
+
+/** A group chat. Messages live under the "G:<id>" key in the messages map. */
+data class Group(
+    val id: String,
+    val name: String,
+    val creatorId: String,
+    val members: List<String>,
+    /** Base64 256-bit group key; "" while waiting for the invite key. */
+    val keyB64: String = "",
+    val pinned: Boolean = false,
+    val archived: Boolean = false,
+    val muted: Boolean = false,
+    val left: Boolean = false
+) {
+    fun chatKey(): String = "G:$id"
+}
 
 /**
  * Local-only storage for contacts and messages, as JSON in SharedPreferences.
@@ -55,6 +80,8 @@ object Store {
     private const val KEY_MESSAGES = "messages"
     private const val KEY_UNREAD = "unread"
     private const val KEY_HEARD = "heard"
+    private const val KEY_GROUPS = "groups"
+    private const val KEY_PENDING_INVITES = "pending_invites"
 
     // ------------------------------------------------------------- contacts
 
@@ -75,7 +102,9 @@ object Store {
                     pinned = obj.optBoolean("pinned", false),
                     archived = obj.optBoolean("archived", false),
                     muted = obj.optBoolean("muted", false),
-                    blocked = obj.optBoolean("blocked", false)
+                    blocked = obj.optBoolean("blocked", false),
+                    pubKey = obj.optString("pubKey", ""),
+                    securityNotice = obj.optString("securityNotice", "")
                 )
             )
         }
@@ -117,16 +146,38 @@ object Store {
         saveContacts(context, list)
     }
 
-    /** Profile shared by the contact themselves (display name + about). */
+    /**
+     * Profile shared by the contact themselves (display name + about +
+     * public key). Returns true when this gave us a NEW key for the
+     * contact (first key, or a changed key) so callers can flush queued
+     * group invites. A changed key sets a user-visible security notice.
+     */
     @Synchronized
-    fun applyProfile(context: Context, id: String, profileName: String, about: String) {
+    fun applyProfile(
+        context: Context, id: String, profileName: String,
+        about: String, pubKey: String = ""
+    ): Boolean {
         ensureContact(context, id)
+        val before = contact(context, id)?.pubKey ?: ""
+        val keyChanged = pubKey.isNotBlank() && before.isNotBlank() && before != pubKey
         updateContact(context, id) {
             it.copy(
                 profileName = profileName.take(60),
-                about = about.take(140)
+                about = about.take(140),
+                pubKey = if (pubKey.isNotBlank()) pubKey else it.pubKey,
+                securityNotice = if (keyChanged) {
+                    "Security code changed — this contact's encryption key " +
+                        "is different (new phone or reinstall?). Verify the " +
+                        "safety number in contact info if unsure."
+                } else it.securityNotice
             )
         }
+        return pubKey.isNotBlank() && before != pubKey
+    }
+
+    @Synchronized
+    fun clearSecurityNotice(context: Context, id: String) {
+        updateContact(context, id) { it.copy(securityNotice = "") }
     }
 
     @Synchronized
@@ -145,6 +196,7 @@ object Store {
                     .put("about", c.about).put("profileName", c.profileName)
                     .put("pinned", c.pinned).put("archived", c.archived)
                     .put("muted", c.muted).put("blocked", c.blocked)
+                    .put("pubKey", c.pubKey).put("securityNotice", c.securityNotice)
             )
         }
         prefs(context).edit().putString(KEY_CONTACTS, array.toString()).apply()
@@ -173,7 +225,11 @@ object Store {
                     reactionTheirs = obj.optString("rTheirs", ""),
                     replyToUid = obj.optString("replyUid", ""),
                     replyToText = obj.optString("replyText", ""),
-                    payload = obj.optString("payload", "")
+                    payload = obj.optString("payload", ""),
+                    senderId = obj.optString("senderId", ""),
+                    senderName = obj.optString("senderName", ""),
+                    ackedBy = obj.optString("ackedBy", "")
+                        .split(",").filter { it.isNotBlank() }
                 )
             )
         }
@@ -187,6 +243,8 @@ object Store {
         .put("rMine", m.reactionMine).put("rTheirs", m.reactionTheirs)
         .put("replyUid", m.replyToUid).put("replyText", m.replyToText)
         .put("payload", m.payload)
+        .put("senderId", m.senderId).put("senderName", m.senderName)
+        .put("ackedBy", m.ackedBy.joinToString(","))
 
     @Synchronized
     fun saveMessages(context: Context, contactId: String, list: List<ChatMessage>) {
@@ -276,6 +334,16 @@ object Store {
                 }
             }
         }
+        for (group in groups(context)) {
+            if (group.left) continue
+            for (m in messages(context, group.chatKey())) {
+                if (m.outgoing && !m.deleted && m.status < MsgStatus.DELIVERED &&
+                    m.payload.isNotEmpty() && m.timestamp > cutoff
+                ) {
+                    result.add(group.id to m)
+                }
+            }
+        }
         return result
     }
 
@@ -299,6 +367,120 @@ object Store {
             all.remove(contactId)
             prefs(context).edit().putString(KEY_UNREAD, all.toString()).apply()
         }
+    }
+
+    // ---------------------------------------------------------------- groups
+
+    @Synchronized
+    fun groups(context: Context): List<Group> {
+        val array = JSONArray(prefs(context).getString(KEY_GROUPS, "[]") ?: "[]")
+        val result = mutableListOf<Group>()
+        for (i in 0 until array.length()) {
+            val obj = array.getJSONObject(i)
+            val members = mutableListOf<String>()
+            val memberArray = obj.optJSONArray("members") ?: JSONArray()
+            for (j in 0 until memberArray.length()) members.add(memberArray.optString(j))
+            result.add(
+                Group(
+                    id = obj.getString("id"),
+                    name = obj.optString("name", "Group"),
+                    creatorId = obj.optString("creatorId", ""),
+                    members = members,
+                    keyB64 = obj.optString("keyB64", ""),
+                    pinned = obj.optBoolean("pinned", false),
+                    archived = obj.optBoolean("archived", false),
+                    muted = obj.optBoolean("muted", false),
+                    left = obj.optBoolean("left", false)
+                )
+            )
+        }
+        return result
+    }
+
+    @Synchronized
+    fun group(context: Context, id: String): Group? =
+        groups(context).firstOrNull { it.id == id }
+
+    @Synchronized
+    fun saveGroup(context: Context, group: Group) {
+        val list = groups(context).toMutableList()
+        val index = list.indexOfFirst { it.id == group.id }
+        if (index >= 0) list[index] = group else list.add(group)
+        val array = JSONArray()
+        for (g in list) {
+            array.put(
+                JSONObject()
+                    .put("id", g.id).put("name", g.name)
+                    .put("creatorId", g.creatorId)
+                    .put("members", JSONArray(g.members))
+                    .put("keyB64", g.keyB64)
+                    .put("pinned", g.pinned).put("archived", g.archived)
+                    .put("muted", g.muted).put("left", g.left)
+            )
+        }
+        prefs(context).edit().putString(KEY_GROUPS, array.toString()).apply()
+    }
+
+    @Synchronized
+    fun updateGroup(context: Context, id: String, change: (Group) -> Group) {
+        val existing = group(context, id) ?: return
+        saveGroup(context, change(existing))
+    }
+
+    @Synchronized
+    fun deleteGroup(context: Context, id: String) {
+        val list = groups(context).filter { it.id != id }
+        // Reuse saveGroup's serializer by writing the filtered list directly.
+        val array = JSONArray()
+        for (g in list) {
+            array.put(
+                JSONObject()
+                    .put("id", g.id).put("name", g.name)
+                    .put("creatorId", g.creatorId)
+                    .put("members", JSONArray(g.members))
+                    .put("keyB64", g.keyB64)
+                    .put("pinned", g.pinned).put("archived", g.archived)
+                    .put("muted", g.muted).put("left", g.left)
+            )
+        }
+        prefs(context).edit().putString(KEY_GROUPS, array.toString()).apply()
+        clearHistory(context, "G:$id")
+        clearUnread(context, "G:$id")
+    }
+
+    /**
+     * Group invites waiting for a member's public key: the group key must
+     * only travel inside pairwise encryption, so invites to members whose
+     * key we don't hold yet queue here (memberId -> groupIds) and flush
+     * when their profile/key arrives.
+     */
+    @Synchronized
+    fun queuePendingInvite(context: Context, memberId: String, groupId: String) {
+        val all = JSONObject(prefs(context).getString(KEY_PENDING_INVITES, "{}") ?: "{}")
+        val list = all.optJSONArray(memberId) ?: JSONArray()
+        val existing = (0 until list.length()).map { list.optString(it) }
+        if (groupId !in existing) {
+            list.put(groupId)
+            all.put(memberId, list)
+            prefs(context).edit().putString(KEY_PENDING_INVITES, all.toString()).apply()
+        }
+    }
+
+    @Synchronized
+    fun takePendingInvites(context: Context, memberId: String): List<String> {
+        val all = JSONObject(prefs(context).getString(KEY_PENDING_INVITES, "{}") ?: "{}")
+        val list = all.optJSONArray(memberId) ?: return emptyList()
+        val result = (0 until list.length()).map { list.optString(it) }
+        all.remove(memberId)
+        prefs(context).edit().putString(KEY_PENDING_INVITES, all.toString()).apply()
+        return result
+    }
+
+    @Synchronized
+    fun hasPendingInvite(context: Context, memberId: String, groupId: String): Boolean {
+        val all = JSONObject(prefs(context).getString(KEY_PENDING_INVITES, "{}") ?: "{}")
+        val list = all.optJSONArray(memberId) ?: return false
+        return (0 until list.length()).any { list.optString(it) == groupId }
     }
 
     // -------------------------------------------------------- nearby (heard)

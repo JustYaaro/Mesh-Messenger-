@@ -42,9 +42,12 @@
         </LinearLayout>
 
         <LinearLayout
+            android:id="@+id/chatHeaderCenter"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
+            android:clickable="true"
+            android:focusable="true"
             android:gravity="center"
             android:orientation="vertical">
 
@@ -85,6 +88,19 @@
             android:layout_width="112dp"
             android:layout_height="1dp" />
     </LinearLayout>
+
+    <TextView
+        android:id="@+id/securityBanner"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:paddingStart="16dp"
+        android:paddingTop="6dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="6dp"
+        android:textColor="@color/ios_secondary_label"
+        android:textSize="12sp"
+        android:visibility="gone" />
 
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/messagesList"

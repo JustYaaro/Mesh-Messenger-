@@ -97,6 +97,16 @@ object MeshEngine {
     fun isTyping(contactId: String): Boolean =
         (typingUntil[contactId] ?: 0L) > System.currentTimeMillis()
 
+    /** Group typing: any member typing in this group right now. */
+    fun groupTypingName(groupId: String): String? {
+        val now = System.currentTimeMillis()
+        val prefix = "G:$groupId|"
+        val entry = typingUntil.entries.firstOrNull {
+            it.key.startsWith(prefix) && it.value > now
+        } ?: return null
+        return entry.key.removePrefix(prefix)
+    }
+
     private val lastRetryAt = HashMap<String, Long>()
     private var retryScheduled = false
 
@@ -178,7 +188,23 @@ object MeshEngine {
      * id stable across retries so receivers dedupe instead of duplicating.
      */
     fun sendPayload(recipientId: String, payload: String, fixedPacketId: Int?): Boolean {
-        val packets = Packet.fragment(myId, recipientId, payload, maxPayload(), fixedPacketId)
+        // End-to-end encryption: once we hold the contact's public key,
+        // everything except profile packets (which carry the key itself)
+        // travels as ciphertext. Relay phones see only the envelope.
+        // Group-addressed payloads are already group-key encrypted inside.
+        val context = appContext
+        var wirePayload = payload
+        val parsed = Wire.parse(payload)
+        if (context != null && parsed != null &&
+            parsed.type != Wire.TYPE_PROFILE &&
+            parsed.type != Wire.TYPE_ENCRYPTED &&
+            parsed.type != Wire.TYPE_GROUP
+        ) {
+            Crypto.encryptFor(context, recipientId, payload)?.let { cipher ->
+                wirePayload = Wire.encrypted(cipher)
+            }
+        }
+        val packets = Packet.fragment(myId, recipientId, wirePayload, maxPayload(), fixedPacketId)
             ?: return false
         val expiresAt = System.currentTimeMillis() + BROADCAST_MS
         synchronized(lock) {
@@ -213,7 +239,78 @@ object MeshEngine {
         val context = appContext ?: return
         sendPayload(
             toId,
-            Wire.profile(Identity.myName(context), Identity.myAbout(context)),
+            Wire.profile(
+                Identity.myName(context),
+                Identity.myAbout(context),
+                Crypto.myPublicKeyB64(context)
+            ),
+            null
+        )
+    }
+
+    // ---------------------------------------------------------------- groups
+
+    /**
+     * Sends an inner wire payload to a group, encrypted with the group
+     * key. Returns the full envelope payload (for retry storage), or null
+     * when the group has no key yet / payload too long.
+     */
+    fun groupEnvelope(group: Group, innerPayload: String): String? {
+        val context = appContext ?: return null
+        if (group.keyB64.isBlank()) return null
+        val cipher = Crypto.encryptWithGroupKey(group.keyB64, innerPayload) ?: return null
+        return Wire.group(group.id, Identity.myName(context), cipher)
+    }
+
+    fun sendToGroup(group: Group, innerPayload: String, fixedPacketId: Int?): String? {
+        val envelope = groupEnvelope(group, innerPayload) ?: return null
+        return if (sendPayload(group.id, envelope, fixedPacketId)) envelope else null
+    }
+
+    /**
+     * Invites a member: the group key only ever travels inside pairwise
+     * encryption. Without the member's public key the invite queues and
+     * flushes when their profile/key arrives. Returns true if sent now.
+     */
+    fun inviteToGroup(group: Group, memberId: String): Boolean {
+        val context = appContext ?: return false
+        if (memberId == myId) return true
+        if (!Crypto.hasKeyFor(context, memberId)) {
+            Store.queuePendingInvite(context, memberId, group.id)
+            sendProfile(memberId) // prompt them to share theirs back
+            return false
+        }
+        return sendPayload(
+            memberId,
+            Wire.invite(
+                group.id, group.name, group.creatorId,
+                group.members.joinToString(","), group.keyB64
+            ),
+            null
+        )
+    }
+
+    fun flushPendingInvites(memberId: String) {
+        val context = appContext ?: return
+        for (groupId in Store.takePendingInvites(context, memberId)) {
+            val group = Store.group(context, groupId) ?: continue
+            if (!group.left && memberId in group.members) inviteToGroup(group, memberId)
+        }
+    }
+
+    /** Membership sync to one member (pairwise-encrypted when key known). */
+    fun sendGroupUpdate(
+        group: Group, action: String, toMemberId: String,
+        includeKey: Boolean = false
+    ) {
+        if (toMemberId == myId) return
+        sendPayload(
+            toMemberId,
+            Wire.groupUpdate(
+                group.id, action, group.name,
+                group.members.joinToString(","),
+                if (includeKey) group.keyB64 else ""
+            ),
             null
         )
     }
@@ -252,7 +349,10 @@ object MeshEngine {
             val packetId = message.uid.substringAfterLast(':').toIntOrNull()
             if (sendPayload(contactId, message.payload, packetId)) {
                 if (message.status == MsgStatus.WAITING) {
-                    Store.updateMessage(context, contactId, message.uid) {
+                    val chatKey = if (Store.group(context, contactId) != null) {
+                        "G:$contactId"
+                    } else contactId
+                    Store.updateMessage(context, chatKey, message.uid) {
                         it.copy(status = MsgStatus.SENT)
                     }
                 }
@@ -437,8 +537,14 @@ object MeshEngine {
             seen[key] = System.currentTimeMillis()
             pruneSeen()
         }
-        if (packet.recipientId == myId) {
+        val context = appContext
+        val group = context?.let { Store.group(it, packet.recipientId) }
+        val forMyGroup = group != null && !group.left && myId in group.members
+        if (packet.recipientId == myId || forMyGroup) {
             reassemble(packet)
+            // Group packets also relay onward so members further away
+            // (or behind this phone) still receive them.
+            if (forMyGroup && packet.ttl > 0) enqueueRelay(packet.relayed())
         } else if (packet.ttl > 0) {
             // Not for us: pass it on with one hop used up. This relaying is
             // the mesh — each phone extends the message's reach.
@@ -481,22 +587,26 @@ object MeshEngine {
             }
         }
         val payload = completeText ?: return
-        handlePayload(context, packet.senderId, packet.messageId, payload)
+        handlePayload(context, packet.senderId, packet.messageId, payload, packet.recipientId)
     }
 
     private fun handlePayload(
         context: Context,
         senderId: String,
         packetMessageId: Int,
-        payload: String
+        payload: String,
+        recipientId: String = "",
+        groupId: String? = null,
+        groupSenderName: String = ""
     ) {
         val contact = Store.contact(context, senderId)
         if (contact?.blocked == true) return // blocked: silently drop, no ack
+        val chatKey = if (groupId != null) "G:$groupId" else senderId
         val parsed = Wire.parse(payload)
         if (parsed == null) {
             // Legacy plain-text message from an older version.
             receiveTextMessage(
-                context, senderId,
+                context, senderId, groupId, groupSenderName,
                 uid = "$senderId:$packetMessageId",
                 text = payload, replyToUid = "", replyToText = ""
             )
@@ -504,60 +614,177 @@ object MeshEngine {
         }
         val f = parsed.fields
         when (parsed.type) {
+            Wire.TYPE_ENCRYPTED -> {
+                if (f.isEmpty()) return
+                val inner = Crypto.decryptFrom(context, senderId, f[0])
+                if (inner == null) {
+                    // Key mismatch (reinstall?) — share our profile so both
+                    // sides re-exchange keys, and drop the undecryptable.
+                    sendProfile(senderId)
+                    return
+                }
+                handlePayload(context, senderId, packetMessageId, inner, recipientId)
+            }
+            Wire.TYPE_GROUP -> {
+                if (f.size < 3) return
+                val group = Store.group(context, f[0]) ?: return
+                if (group.left || myId !in group.members) return
+                if (senderId !in group.members) return
+                val inner = if (group.keyB64.isBlank()) null
+                else Crypto.decryptWithGroupKey(group.keyB64, f[2])
+                if (inner == null) {
+                    // No group key yet (invite pending) — ask creator again
+                    // by sharing our profile/key.
+                    sendProfile(group.creatorId)
+                    return
+                }
+                handlePayload(
+                    context, senderId, packetMessageId, inner,
+                    recipientId, groupId = f[0], groupSenderName = f[1]
+                )
+            }
+            Wire.TYPE_INVITE -> {
+                if (f.size < 5) return
+                val members = f[3].split(",").filter { it.isNotBlank() }
+                if (myId !in members) return
+                val existing = Store.group(context, f[0])
+                Store.saveGroup(
+                    context,
+                    Group(
+                        id = f[0],
+                        name = f[1].ifBlank { "Group" },
+                        creatorId = f[2],
+                        members = members,
+                        keyB64 = f[4],
+                        pinned = existing?.pinned ?: false,
+                        archived = existing?.archived ?: false,
+                        muted = existing?.muted ?: false,
+                        left = false
+                    )
+                )
+                // Make sure members exist as contacts for names/keys.
+                members.forEach { if (it != myId) Store.ensureContact(context, it) }
+                sendProfile(senderId)
+                notifyListeners()
+            }
+            Wire.TYPE_GROUP_UPDATE -> {
+                if (f.size < 5) return
+                handleGroupUpdate(context, senderId, f)
+            }
             Wire.TYPE_MESSAGE -> {
                 if (f.size < 4) return
-                receiveTextMessage(context, senderId, f[0], f[3], f[1], f[2])
+                receiveTextMessage(
+                    context, senderId, groupId, groupSenderName,
+                    uid = f[0], text = f[3], replyToUid = f[1], replyToText = f[2]
+                )
             }
             Wire.TYPE_ACK -> {
                 if (f.isEmpty()) return
-                Store.updateMessage(context, senderId, f[0]) {
-                    if (it.status < MsgStatus.DELIVERED) it.copy(status = MsgStatus.DELIVERED)
-                    else it
+                val ackGroupId = f.getOrNull(1) ?: ""
+                if (ackGroupId.isNotBlank()) {
+                    Store.updateMessage(context, "G:$ackGroupId", f[0]) { msg ->
+                        val acked = (msg.ackedBy + senderId).distinct()
+                        msg.copy(
+                            ackedBy = acked,
+                            status = maxOf(msg.status, MsgStatus.DELIVERED)
+                        )
+                    }
+                } else {
+                    Store.updateMessage(context, senderId, f[0]) {
+                        if (it.status < MsgStatus.DELIVERED) {
+                            it.copy(status = MsgStatus.DELIVERED)
+                        } else it
+                    }
                 }
                 notifyListeners()
             }
             Wire.TYPE_READ -> {
-                if (f.isEmpty()) return
+                if (f.isEmpty() || groupId != null) return
                 Store.markStatusUpTo(context, senderId, f[0], MsgStatus.READ)
                 notifyListeners()
             }
             Wire.TYPE_EDIT -> {
                 if (f.size < 2) return
-                Store.updateMessage(context, senderId, f[0]) {
+                Store.updateMessage(context, chatKey, f[0]) {
                     if (it.deleted) it else it.copy(text = f[1], edited = true)
                 }
                 notifyListeners()
             }
             Wire.TYPE_DELETE -> {
                 if (f.isEmpty()) return
-                Store.updateMessage(context, senderId, f[0]) {
+                Store.updateMessage(context, chatKey, f[0]) {
                     it.copy(text = "", deleted = true, reactionMine = "", reactionTheirs = "")
                 }
                 notifyListeners()
             }
             Wire.TYPE_REACTION -> {
                 if (f.size < 2) return
-                Store.updateMessage(context, senderId, f[0]) {
+                Store.updateMessage(context, chatKey, f[0]) {
                     it.copy(reactionTheirs = f[1])
                 }
                 notifyListeners()
             }
             Wire.TYPE_TYPING -> {
-                typingUntil[senderId] = System.currentTimeMillis() + 6_000L
+                val key = if (groupId != null) {
+                    val name = groupSenderName.ifBlank {
+                        Store.contact(context, senderId)?.displayName()
+                            ?: Identity.format(senderId)
+                    }
+                    "G:$groupId|$name"
+                } else senderId
+                typingUntil[key] = System.currentTimeMillis() + 6_000L
                 notifyListeners()
             }
             Wire.TYPE_PROFILE -> {
                 if (f.size < 2) return
-                Store.applyProfile(context, senderId, f[0], f[1])
+                val newKey = Store.applyProfile(
+                    context, senderId, f[0], f[1], f.getOrNull(2) ?: ""
+                )
+                if (newKey) {
+                    // They can now decrypt us; make sure they hold our key
+                    // and flush any group invites waiting on theirs.
+                    sendProfile(senderId)
+                    flushPendingInvites(senderId)
+                }
                 notifyListeners()
             }
             else -> { /* unknown type from a newer version: ignore */ }
         }
     }
 
+    private fun handleGroupUpdate(context: Context, senderId: String, f: List<String>) {
+        val group = Store.group(context, f[0]) ?: return
+        val action = f[1]
+        val members = f[3].split(",").filter { it.isNotBlank() }
+        when (action) {
+            "leave" -> {
+                // A member left; creator (or any member) syncs the list.
+                Store.updateGroup(context, group.id) {
+                    it.copy(members = members.ifEmpty { it.members - senderId })
+                }
+            }
+            "rename", "add", "remove" -> {
+                if (senderId != group.creatorId && group.creatorId.isNotBlank()) return
+                val removedMe = myId !in members
+                Store.updateGroup(context, group.id) {
+                    it.copy(
+                        name = f[2].ifBlank { it.name },
+                        members = members.ifEmpty { it.members },
+                        keyB64 = f[4].ifBlank { it.keyB64 },
+                        left = removedMe
+                    )
+                }
+                members.forEach { if (it != myId) Store.ensureContact(context, it) }
+            }
+        }
+        notifyListeners()
+    }
+
     private fun receiveTextMessage(
         context: Context,
         senderId: String,
+        groupId: String?,
+        groupSenderName: String,
         uid: String,
         text: String,
         replyToUid: String,
@@ -565,36 +792,50 @@ object MeshEngine {
     ) {
         val isNewContact = Store.contact(context, senderId) == null
         Store.ensureContact(context, senderId)
+        val chatKey = if (groupId != null) "G:$groupId" else senderId
         val added = Store.addMessage(
             context,
-            senderId,
+            chatKey,
             ChatMessage(
                 uid = uid,
                 text = text,
                 timestamp = System.currentTimeMillis(),
                 outgoing = false,
                 replyToUid = replyToUid,
-                replyToText = replyToText
+                replyToText = replyToText,
+                senderId = if (groupId != null) senderId else "",
+                senderName = if (groupId != null) {
+                    groupSenderName.ifBlank {
+                        Store.contact(context, senderId)?.displayName()
+                            ?: Identity.format(senderId)
+                    }
+                } else ""
             )
         )
         // Always ack (even duplicates from retries) so the sender can stop.
-        sendAck(senderId, uid)
+        sendPayload(senderId, Wire.ack(uid, groupId ?: ""), null)
         if (isNewContact) sendProfile(senderId)
         if (!added) return
-        if (openChatId == senderId) {
-            sendReadReceipt(senderId, uid)
+        if (openChatId == chatKey) {
+            if (groupId == null) sendReadReceipt(senderId, uid)
         } else {
-            Store.incrementUnread(context, senderId)
-            notifyIncoming(context, senderId, text)
+            Store.incrementUnread(context, chatKey)
+            notifyIncoming(context, senderId, text, groupId, groupSenderName)
         }
         notifyListeners()
     }
 
     // ------------------------------------------------------------------- misc
 
-    private fun notifyIncoming(context: Context, senderId: String, text: String) {
+    private fun notifyIncoming(
+        context: Context, senderId: String, text: String,
+        groupId: String? = null, groupSenderName: String = ""
+    ) {
         if (!Settings.notifications(context)) return
-        if (Store.contact(context, senderId)?.muted == true) return
+        val group = groupId?.let { Store.group(context, it) }
+        if (group != null) {
+            if (group.muted) return
+        } else if (Store.contact(context, senderId)?.muted == true) return
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
@@ -608,28 +849,37 @@ object MeshEngine {
         )
         val senderName = Store.contact(context, senderId)?.displayName()
             ?: Identity.format(senderId)
-        val unread = Store.unreadCount(context, senderId)
+        val chatKey = if (groupId != null) "G:$groupId" else senderId
+        val unread = Store.unreadCount(context, chatKey)
         val intent = Intent(context, ChatActivity::class.java).apply {
-            putExtra(ChatActivity.EXTRA_CONTACT_ID, senderId)
-            putExtra(ChatActivity.EXTRA_CONTACT_NAME, senderName)
+            if (groupId != null) {
+                putExtra(ChatActivity.EXTRA_GROUP_ID, groupId)
+            } else {
+                putExtra(ChatActivity.EXTRA_CONTACT_ID, senderId)
+            }
+            putExtra(ChatActivity.EXTRA_CONTACT_NAME, group?.name ?: senderName)
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
         val pending = PendingIntent.getActivity(
             context,
-            senderId.hashCode(),
+            chatKey.hashCode(),
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val notification = NotificationCompat.Builder(context, "messages")
             .setSmallIcon(android.R.drawable.stat_notify_chat)
-            .setContentTitle(senderName)
-            .setContentText(text)
+            .setContentTitle(group?.name ?: senderName)
+            .setContentText(
+                if (group != null) {
+                    "${groupSenderName.ifBlank { senderName }}: $text"
+                } else text
+            )
             .setContentIntent(pending)
             .setAutoCancel(true)
             .setGroup("mesh_messages")
             .setNumber(unread)
             .build()
-        manager.notify(senderId.hashCode(), notification)
+        manager.notify(chatKey.hashCode(), notification)
         val summary = NotificationCompat.Builder(context, "messages")
             .setSmallIcon(android.R.drawable.stat_notify_chat)
             .setContentTitle("Mesh Messenger")

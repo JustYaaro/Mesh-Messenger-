@@ -30,6 +30,12 @@
     <!-- Android 13+ notification permission (foreground service + messages) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- Camera is used only to scan Mesh QR codes, requested in-context. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature
+        android:name="android.hardware.camera"
+        android:required="false" />
+
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
 
@@ -60,6 +66,10 @@
 
         <activity
             android:name=".ChatActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".QrActivity"
             android:exported="false" />
 
         <service

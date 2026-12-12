@@ -35,6 +35,11 @@ import java.util.Locale
 class ChatActivity : AppCompatActivity() {
 
     private lateinit var contactId: String
+    private var groupId: String? = null
+
+    /** Store key for this chat: contact ID, or "G:<groupId>". */
+    private val chatKey: String get() = groupId?.let { "G:$it" } ?: contactId
+    private fun group(): Group? = groupId?.let { Store.group(this, it) }
     private lateinit var messagesList: RecyclerView
     private lateinit var messageInput: EditText
     private lateinit var sendButton: ImageButton
@@ -52,10 +57,14 @@ class ChatActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_chat)
 
-        contactId = intent.getStringExtra(EXTRA_CONTACT_ID) ?: run {
-            finish()
-            return
-        }
+        groupId = intent.getStringExtra(EXTRA_GROUP_ID)
+        contactId = intent.getStringExtra(EXTRA_CONTACT_ID)
+            ?: groupId
+            ?: run {
+                finish()
+                return
+            }
+        findViewById<View>(R.id.chatHeaderCenter).setOnClickListener { showInfo() }
         subtitle = findViewById(R.id.chatSubtitle)
         findViewById<View>(R.id.backButton).setOnClickListener { finish() }
 
@@ -82,26 +91,41 @@ class ChatActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        MeshEngine.openChatId = contactId
+        MeshEngine.openChatId = chatKey
         MeshEngine.listeners.add(refreshListener)
         refresh()
-        // Read receipt for the latest incoming message.
-        val latestIncoming = Store.messages(this, contactId)
-            .lastOrNull { !it.outgoing && !it.deleted }
-        if (latestIncoming != null) {
-            MeshEngine.sendReadReceipt(contactId, latestIncoming.uid)
+        if (groupId == null) {
+            // Read receipt for the latest incoming message.
+            val latestIncoming = Store.messages(this, contactId)
+                .lastOrNull { !it.outgoing && !it.deleted }
+            if (latestIncoming != null) {
+                MeshEngine.sendReadReceipt(contactId, latestIncoming.uid)
+            }
+            // Share our profile + key so encryption can start.
+            MeshEngine.sendProfile(contactId)
         }
-        // Share our profile so they see our real name/about.
-        MeshEngine.sendProfile(contactId)
     }
 
     override fun onPause() {
-        if (MeshEngine.openChatId == contactId) MeshEngine.openChatId = null
+        if (MeshEngine.openChatId == chatKey) MeshEngine.openChatId = null
         MeshEngine.listeners.remove(refreshListener)
         super.onPause()
     }
 
     private fun refreshHeader() {
+        val group = group()
+        if (group != null) {
+            findViewById<TextView>(R.id.chatTitle).text = group.name
+            Avatar.bind(findViewById(R.id.chatAvatar), group.name, group.id)
+            val typingName = MeshEngine.groupTypingName(group.id)
+            subtitle.text = when {
+                group.left -> "You left this group"
+                typingName != null -> "$typingName is typing…"
+                else -> "${group.members.size} members · tap for info"
+            }
+            updateBanner()
+            return
+        }
         val contact = Store.contact(this, contactId)
         val name = contact?.displayName()
             ?: intent.getStringExtra(EXTRA_CONTACT_NAME)
@@ -114,6 +138,209 @@ class ChatActivity : AppCompatActivity() {
             !contact?.about.isNullOrBlank() -> contact!!.about
             else -> Identity.format(contactId)
         }
+        updateBanner()
+    }
+
+    /** Honest encryption state banner — never claim what isn't true. */
+    private fun updateBanner() {
+        val banner = findViewById<TextView>(R.id.securityBanner)
+        val group = group()
+        val text = when {
+            group != null && group.keyB64.isNotBlank() ->
+                "🔒 Group messages are end-to-end encrypted"
+            group != null ->
+                "Waiting for the group key — messages can't be sent yet"
+            else -> {
+                val contact = Store.contact(this, contactId)
+                when {
+                    !contact?.securityNotice.isNullOrBlank() ->
+                        "⚠️ ${contact!!.securityNotice}"
+                    Crypto.hasKeyFor(this, contactId) ->
+                        "🔒 Messages are end-to-end encrypted"
+                    else ->
+                        "Not yet encrypted — waiting for their key. " +
+                            "Stay near each other or add by QR code."
+                }
+            }
+        }
+        banner.text = text
+        banner.visibility = View.VISIBLE
+    }
+
+    private fun showInfo() {
+        val group = group()
+        if (group != null) showGroupInfo(group) else showContactInfo()
+    }
+
+    private fun showContactInfo() {
+        val contact = Store.contact(this, contactId)
+        val name = contact?.displayName() ?: Identity.format(contactId)
+        val safety = Crypto.safetyNumber(this, contactId)
+        val body = buildString {
+            append("Mesh ID: ${Identity.format(contactId)}\n")
+            if (!contact?.about.isNullOrBlank()) append("About: ${contact!!.about}\n")
+            append("\n")
+            if (safety != null) {
+                append("🔒 End-to-end encrypted.\n\nSafety number:\n$safety\n\n")
+                append("Compare this number with $name in person or on a ")
+                append("call — if it matches on both phones, nobody is ")
+                append("intercepting your messages.")
+            } else {
+                append("Not yet encrypted: we don't hold $name's key yet. ")
+                append("It arrives automatically when their profile reaches ")
+                append("this phone, or instantly by scanning their QR code.")
+            }
+            if (!contact?.securityNotice.isNullOrBlank()) {
+                append("\n\n⚠️ ${contact!!.securityNotice}")
+            }
+        }
+        val builder = AlertDialog.Builder(this)
+            .setTitle(name)
+            .setMessage(body)
+            .setPositiveButton("OK", null)
+        if (!contact?.securityNotice.isNullOrBlank()) {
+            builder.setNeutralButton("Dismiss warning") { _, _ ->
+                Store.clearSecurityNotice(this, contactId)
+                refresh()
+            }
+        }
+        builder.show()
+    }
+
+    private fun showGroupInfo(group: Group) {
+        val myId = Identity.myId(this)
+        val isCreator = group.creatorId == myId
+        val memberLines = group.members.joinToString("\n") { memberId ->
+            val label = when {
+                memberId == myId -> "You"
+                else -> Store.contact(this, memberId)?.displayName()
+                    ?: Identity.format(memberId)
+            }
+            val pending = Store.hasPendingInvite(this, memberId, group.id)
+            "• $label (${Identity.format(memberId)})" +
+                (if (memberId == group.creatorId) " · creator" else "") +
+                (if (pending) " · invite waiting for their key" else "")
+        }
+        val actions = mutableListOf<String>()
+        if (isCreator && !group.left) {
+            actions += "Add member"
+            actions += "Remove member"
+            actions += "Rename group"
+        }
+        if (!group.left) actions += "Leave group"
+        AlertDialog.Builder(this)
+            .setTitle(group.name)
+            .setMessage(
+                "${group.members.size} members\n\n$memberLines\n\n" +
+                    if (group.keyB64.isNotBlank()) {
+                        "🔒 Group messages are end-to-end encrypted with a " +
+                            "shared group key. Removing a member rotates the key."
+                    } else {
+                        "Waiting for the group key from the creator."
+                    }
+            )
+            .setItems(actions.toTypedArray()) { _, which ->
+                when (actions[which]) {
+                    "Add member" -> addGroupMember(group)
+                    "Remove member" -> removeGroupMember(group)
+                    "Rename group" -> renameGroup(group)
+                    "Leave group" -> leaveGroup(group)
+                }
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun addGroupMember(group: Group) {
+        val candidates = Store.contacts(this)
+            .filter { !it.blocked && it.id !in group.members }
+        if (candidates.isEmpty()) {
+            Toast.makeText(this, "No contacts left to add", Toast.LENGTH_SHORT).show()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Add member")
+            .setItems(candidates.map { it.displayName() }.toTypedArray()) { _, which ->
+                val member = candidates[which]
+                val updated = group.copy(members = group.members + member.id)
+                Store.saveGroup(this, updated)
+                val sent = MeshEngine.inviteToGroup(updated, member.id)
+                updated.members.forEach {
+                    if (it != member.id) {
+                        MeshEngine.sendGroupUpdate(updated, "add", it)
+                    }
+                }
+                Toast.makeText(
+                    this,
+                    if (sent) "${member.displayName()} invited"
+                    else "Invite queued — waiting for ${member.displayName()}'s key",
+                    Toast.LENGTH_LONG
+                ).show()
+                refresh()
+            }
+            .show()
+    }
+
+    private fun removeGroupMember(group: Group) {
+        val myId = Identity.myId(this)
+        val candidates = group.members.filter { it != myId }
+        if (candidates.isEmpty()) return
+        val labels = candidates.map {
+            Store.contact(this, it)?.displayName() ?: Identity.format(it)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Remove member")
+            .setItems(labels.toTypedArray()) { _, which ->
+                val removedId = candidates[which]
+                // Rotate the group key so the removed member can't read
+                // future messages, then sync remaining members.
+                val updated = group.copy(
+                    members = group.members - removedId,
+                    keyB64 = Crypto.newGroupKeyB64()
+                )
+                Store.saveGroup(this, updated)
+                MeshEngine.sendGroupUpdate(updated, "remove", removedId)
+                updated.members.forEach {
+                    MeshEngine.sendGroupUpdate(updated, "remove", it, includeKey = true)
+                }
+                Toast.makeText(this, "Member removed, group key rotated", Toast.LENGTH_SHORT)
+                    .show()
+                refresh()
+            }
+            .show()
+    }
+
+    private fun renameGroup(group: Group) {
+        val input = EditText(this).apply {
+            setText(group.name)
+            setPadding(48, 32, 48, 32)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Rename group")
+            .setView(input)
+            .setPositiveButton("Save") { _, _ ->
+                val name = input.text.toString().trim()
+                if (name.isEmpty()) return@setPositiveButton
+                val updated = group.copy(name = name)
+                Store.saveGroup(this, updated)
+                updated.members.forEach {
+                    MeshEngine.sendGroupUpdate(updated, "rename", it)
+                }
+                refresh()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun leaveGroup(group: Group) {
+        val myId = Identity.myId(this)
+        val updated = group.copy(members = group.members - myId, left = true)
+        Store.saveGroup(this, updated)
+        group.members.forEach {
+            if (it != myId) MeshEngine.sendGroupUpdate(updated, "leave", it)
+        }
+        Toast.makeText(this, "You left ${group.name}", Toast.LENGTH_SHORT).show()
+        finish()
     }
 
     private fun maybeSendTyping() {
@@ -121,7 +348,12 @@ class ChatActivity : AppCompatActivity() {
         val now = System.currentTimeMillis()
         if (now - lastTypingSentAt < 3_000L) return
         lastTypingSentAt = now
-        MeshEngine.sendTyping(contactId)
+        val group = group()
+        if (group != null) {
+            MeshEngine.sendToGroup(group, Wire.typing(), null)
+        } else {
+            MeshEngine.sendTyping(contactId)
+        }
     }
 
     private fun updateSendButton() {
@@ -136,9 +368,9 @@ class ChatActivity : AppCompatActivity() {
     }
 
     private fun refresh() {
-        Store.clearUnread(this, contactId)
+        Store.clearUnread(this, chatKey)
         refreshHeader()
-        adapter.submit(Store.messages(this, contactId))
+        adapter.submit(Store.messages(this, chatKey))
         if (adapter.itemCount > 0) messagesList.scrollToPosition(adapter.itemCount - 1)
     }
 
@@ -154,11 +386,17 @@ class ChatActivity : AppCompatActivity() {
         if (text.isEmpty()) return
 
         editing?.let { target ->
-            if (!MeshEngine.sendPayload(contactId, Wire.edit(target.uid, text), null)) {
+            val group = group()
+            val sent = if (group != null) {
+                MeshEngine.sendToGroup(group, Wire.edit(target.uid, text), null) != null
+            } else {
+                MeshEngine.sendPayload(contactId, Wire.edit(target.uid, text), null)
+            }
+            if (!sent) {
                 toastTooLong()
                 return
             }
-            Store.updateMessage(this, contactId, target.uid) {
+            Store.updateMessage(this, chatKey, target.uid) {
                 it.copy(text = text, edited = true)
             }
             messageInput.text.clear()
@@ -175,14 +413,37 @@ class ChatActivity : AppCompatActivity() {
             replyToText = reply?.text ?: "",
             text = text
         )
-        val onAir = MeshEngine.sendPayload(contactId, payload, packetId)
-        if (!onAir && payload.length > MeshEngine.maxMessageChars()) {
-            toastTooLong()
-            return
+        val group = group()
+        var storedPayload = payload
+        val onAir: Boolean
+        if (group != null) {
+            if (group.left) {
+                Toast.makeText(this, "You left this group", Toast.LENGTH_SHORT).show()
+                return
+            }
+            val envelope = MeshEngine.sendToGroup(group, payload, packetId)
+            if (envelope == null) {
+                Toast.makeText(
+                    this,
+                    if (group.keyB64.isBlank()) {
+                        "Waiting for the group key — can't send yet"
+                    } else "Message too long for Bluetooth broadcast",
+                    Toast.LENGTH_LONG
+                ).show()
+                return
+            }
+            storedPayload = envelope
+            onAir = true
+        } else {
+            onAir = MeshEngine.sendPayload(contactId, payload, packetId)
+            if (!onAir && payload.length > MeshEngine.maxMessageChars()) {
+                toastTooLong()
+                return
+            }
         }
         Store.addMessage(
             this,
-            contactId,
+            chatKey,
             ChatMessage(
                 uid = uid,
                 text = text,
@@ -191,7 +452,7 @@ class ChatActivity : AppCompatActivity() {
                 status = if (onAir) MsgStatus.SENT else MsgStatus.WAITING,
                 replyToUid = reply?.uid ?: "",
                 replyToText = reply?.text ?: "",
-                payload = payload
+                payload = storedPayload
             )
         )
         messageInput.text.clear()
@@ -241,7 +502,7 @@ class ChatActivity : AppCompatActivity() {
                     "Forward" -> forward(message)
                     "Edit" -> startEdit(message)
                     "Delete for me" -> {
-                        Store.removeMessage(this, contactId, message.uid)
+                        Store.removeMessage(this, chatKey, message.uid)
                         refresh()
                     }
                     "Delete for everyone" -> deleteForEveryone(message)
@@ -266,8 +527,13 @@ class ChatActivity : AppCompatActivity() {
 
     private fun toggleReaction(message: ChatMessage, emoji: String) {
         val newValue = if (message.reactionMine == emoji) "" else emoji
-        MeshEngine.sendPayload(contactId, Wire.reaction(message.uid, newValue), null)
-        Store.updateMessage(this, contactId, message.uid) {
+        val group = group()
+        if (group != null) {
+            MeshEngine.sendToGroup(group, Wire.reaction(message.uid, newValue), null)
+        } else {
+            MeshEngine.sendPayload(contactId, Wire.reaction(message.uid, newValue), null)
+        }
+        Store.updateMessage(this, chatKey, message.uid) {
             it.copy(reactionMine = newValue)
         }
         refresh()
@@ -295,8 +561,13 @@ class ChatActivity : AppCompatActivity() {
     }
 
     private fun deleteForEveryone(message: ChatMessage) {
-        MeshEngine.sendPayload(contactId, Wire.delete(message.uid), null)
-        Store.updateMessage(this, contactId, message.uid) {
+        val group = group()
+        if (group != null) {
+            MeshEngine.sendToGroup(group, Wire.delete(message.uid), null)
+        } else {
+            MeshEngine.sendPayload(contactId, Wire.delete(message.uid), null)
+        }
+        Store.updateMessage(this, chatKey, message.uid) {
             it.copy(text = "", deleted = true, reactionMine = "", reactionTheirs = "")
         }
         refresh()
@@ -397,7 +668,17 @@ class ChatActivity : AppCompatActivity() {
 
             val align = if (message.outgoing) Gravity.END else Gravity.START
             holder.row.gravity = align
-            for (child in listOf(holder.quote, holder.text, holder.reaction, holder.status)) {
+            // Group chats label incoming bubbles with the sender's name.
+            if (!message.outgoing && message.senderName.isNotBlank()) {
+                holder.senderName.visibility = View.VISIBLE
+                holder.senderName.text = message.senderName
+            } else {
+                holder.senderName.visibility = View.GONE
+            }
+            for (child in listOf(
+                holder.senderName, holder.quote, holder.text,
+                holder.reaction, holder.status
+            )) {
                 val lp = child.layoutParams as LinearLayout.LayoutParams
                 lp.gravity = align
                 child.layoutParams = lp
@@ -451,11 +732,12 @@ class ChatActivity : AppCompatActivity() {
                 messages.drop(position + 1).none { it.outgoing }
             if (isLastOwn && !message.deleted) {
                 holder.status.visibility = View.VISIBLE
-                holder.status.text = when (message.status) {
-                    MsgStatus.WAITING -> "Waiting to deliver…"
-                    MsgStatus.SENT -> "Sent"
-                    MsgStatus.DELIVERED -> "Delivered"
-                    MsgStatus.READ -> "Read"
+                holder.status.text = when {
+                    message.ackedBy.isNotEmpty() ->
+                        "Delivered to ${message.ackedBy.size}"
+                    message.status == MsgStatus.WAITING -> "Waiting to deliver…"
+                    message.status == MsgStatus.DELIVERED -> "Delivered"
+                    message.status == MsgStatus.READ -> "Read"
                     else -> "Sent"
                 }
             } else {
@@ -494,6 +776,7 @@ class ChatActivity : AppCompatActivity() {
 
         class Holder(view: View) : RecyclerView.ViewHolder(view) {
             val dateChip: TextView = view.findViewById(R.id.dateChip)
+            val senderName: TextView = view.findViewById(R.id.senderNameText)
             val row: LinearLayout = view.findViewById(R.id.messageRow)
             val quote: TextView = view.findViewById(R.id.quoteText)
             val text: TextView = view.findViewById(R.id.messageText)
@@ -505,5 +788,6 @@ class ChatActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_CONTACT_ID = "contact_id"
         const val EXTRA_CONTACT_NAME = "contact_name"
+        const val EXTRA_GROUP_ID = "group_id"
     }
 }

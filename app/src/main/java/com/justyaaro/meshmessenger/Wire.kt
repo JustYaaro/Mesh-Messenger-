@@ -21,6 +21,10 @@ object Wire {
     const val TYPE_REACTION = 'X'
     const val TYPE_TYPING = 'Y'
     const val TYPE_PROFILE = 'P'
+    const val TYPE_ENCRYPTED = 'C' // AES-GCM ciphertext of an inner payload
+    const val TYPE_GROUP = 'G'     // group payload (inner, group-key encrypted)
+    const val TYPE_INVITE = 'I'    // group invite / membership sync
+    const val TYPE_GROUP_UPDATE = 'U' // rename / add / remove / leave
 
     data class Parsed(val type: Char, val fields: List<String>)
 
@@ -43,12 +47,39 @@ object Wire {
     fun message(uid: String, replyToUid: String, replyToText: String, text: String): String =
         build(TYPE_MESSAGE, uid, replyToUid, replyToText.take(80), text)
 
-    fun ack(uid: String): String = build(TYPE_ACK, uid)
+    fun ack(uid: String, groupId: String = ""): String = build(TYPE_ACK, uid, groupId)
     fun read(uid: String): String = build(TYPE_READ, uid)
     fun edit(uid: String, newText: String): String = build(TYPE_EDIT, uid, newText)
     fun delete(uid: String): String = build(TYPE_DELETE, uid)
     fun reaction(uid: String, emoji: String): String = build(TYPE_REACTION, uid, emoji)
     fun typing(): String = build(TYPE_TYPING)
-    fun profile(name: String, about: String): String =
-        build(TYPE_PROFILE, name.take(60), about.take(140))
+    fun profile(name: String, about: String, publicKeyB64: String = ""): String =
+        build(TYPE_PROFILE, name.take(60), about.take(140), publicKeyB64)
+
+    /** Encrypted envelope: inner payload is AES-GCM ciphertext, base64. */
+    fun encrypted(cipherB64: String): String = build(TYPE_ENCRYPTED, cipherB64)
+
+    /**
+     * Group message envelope, addressed to the group ID. [inner] is the
+     * group-key-encrypted inner wire payload (or empty when no key yet).
+     * [senderName] rides outside so members can label bubbles even before
+     * profile exchange; it is not secret.
+     */
+    fun group(groupId: String, senderName: String, innerCipherB64: String): String =
+        build(TYPE_GROUP, groupId, senderName.take(60), innerCipherB64)
+
+    /** Group invite: full membership + group key (sent pairwise-encrypted). */
+    fun invite(
+        groupId: String, name: String, creatorId: String,
+        membersCsv: String, groupKeyB64: String
+    ): String = build(TYPE_INVITE, groupId, name.take(60), creatorId, membersCsv, groupKeyB64)
+
+    /**
+     * Membership change. action: rename|add|remove|leave.
+     * [groupKeyB64] carries the rotated key after a removal ("" otherwise).
+     */
+    fun groupUpdate(
+        groupId: String, action: String, name: String,
+        membersCsv: String, groupKeyB64: String
+    ): String = build(TYPE_GROUP_UPDATE, groupId, action, name.take(60), membersCsv, groupKeyB64)
 }

@@ -102,7 +102,7 @@ class MainActivity : AppCompatActivity() {
 
         permissionButton.setOnClickListener { requestNeededPermissions() }
         findViewById<ImageButton>(R.id.addContactButton).setOnClickListener {
-            showAddContactDialog()
+            showComposeMenu()
         }
         findViewById<View>(R.id.tabChats).setOnClickListener { selectTab(0) }
         findViewById<View>(R.id.tabProfile).setOnClickListener { selectTab(1) }
@@ -120,14 +120,29 @@ class MainActivity : AppCompatActivity() {
         })
 
         contactsAdapter = ContactsAdapter(
-            onClick = { contact ->
-                startActivity(
-                    Intent(this, ChatActivity::class.java)
-                        .putExtra(ChatActivity.EXTRA_CONTACT_ID, contact.id)
-                        .putExtra(ChatActivity.EXTRA_CONTACT_NAME, contact.displayName())
-                )
+            onClick = { row ->
+                val group = row.group
+                if (group != null) {
+                    startActivity(
+                        Intent(this, ChatActivity::class.java)
+                            .putExtra(ChatActivity.EXTRA_GROUP_ID, group.id)
+                            .putExtra(ChatActivity.EXTRA_CONTACT_NAME, group.name)
+                    )
+                } else if (row.contact != null) {
+                    startActivity(
+                        Intent(this, ChatActivity::class.java)
+                            .putExtra(ChatActivity.EXTRA_CONTACT_ID, row.contact.id)
+                            .putExtra(
+                                ChatActivity.EXTRA_CONTACT_NAME,
+                                row.contact.displayName()
+                            )
+                    )
+                }
             },
-            onLongPress = { contact -> showChatMenu(contact) }
+            onLongPress = { row ->
+                if (row.group != null) showGroupMenu(row.group)
+                else if (row.contact != null) showChatMenu(row.contact)
+            }
         )
         val list = findViewById<RecyclerView>(R.id.contactsList)
         list.layoutManager = LinearLayoutManager(this)
@@ -185,18 +200,27 @@ class MainActivity : AppCompatActivity() {
         permissionButton.visibility =
             if (MeshEngine.hasBlePermissions(this)) View.GONE else View.VISIBLE
 
-        allRows = Store.contacts(this).map { contact ->
+        val contactRows = Store.contacts(this).map { contact ->
             ChatRow(
                 contact = contact,
                 lastMessage = Store.lastMessage(this, contact.id),
                 unread = Store.unreadCount(this, contact.id)
             )
-        }.sortedWith(
-            compareByDescending<ChatRow> { it.contact.pinned }
+        }
+        val groupRows = Store.groups(this).map { group ->
+            ChatRow(
+                contact = null,
+                group = group,
+                lastMessage = Store.lastMessage(this, group.chatKey()),
+                unread = Store.unreadCount(this, group.chatKey())
+            )
+        }
+        allRows = (contactRows + groupRows).sortedWith(
+            compareByDescending<ChatRow> { it.pinned() }
                 .thenByDescending { it.lastMessage?.timestamp ?: 0L }
-                .thenBy { it.contact.displayName().lowercase() }
+                .thenBy { it.title().lowercase() }
         )
-        val archivedCount = allRows.count { it.contact.archived }
+        val archivedCount = allRows.count { it.archived() }
         val toggle = findViewById<TextView>(R.id.archivedToggle)
         toggle.visibility = if (archivedCount > 0) View.VISIBLE else View.GONE
         toggle.text = if (showArchived) "Hide archived ($archivedCount)"
@@ -210,12 +234,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyFilter() {
         val query = searchInput.text.toString().trim().lowercase()
-        val visible = allRows.filter { it.contact.archived == showArchived }
+        val visible = allRows.filter { it.archived() == showArchived }
         val rows = if (query.isEmpty()) visible else visible.mapNotNull { row ->
-            val nameMatch = row.contact.displayName().lowercase().contains(query) ||
-                Identity.format(row.contact.id).lowercase().contains(query) ||
-                row.contact.id.lowercase().contains(query)
-            val matchingMessage = Store.messages(this, row.contact.id)
+            val nameMatch = row.title().lowercase().contains(query) ||
+                Identity.format(row.chatId()).lowercase().contains(query) ||
+                row.chatId().lowercase().contains(query)
+            val matchingMessage = Store.messages(this, row.chatKey())
                 .lastOrNull { !it.deleted && it.text.lowercase().contains(query) }
             when {
                 nameMatch -> row
@@ -235,6 +259,161 @@ class MainActivity : AppCompatActivity() {
             }
             else -> emptyState.visibility = View.GONE
         }
+    }
+
+    // ---- Compose menu: new chat / new group / scan QR ----
+
+    private fun showComposeMenu() {
+        val actions = arrayOf("Add contact by ID", "New group", "Scan QR code", "My QR code")
+        AlertDialog.Builder(this)
+            .setItems(actions) { _, which ->
+                when (which) {
+                    0 -> showAddContactDialog()
+                    1 -> showCreateGroup()
+                    2 -> startActivity(
+                        Intent(this, QrActivity::class.java)
+                            .putExtra(QrActivity.EXTRA_SCAN, true)
+                    )
+                    3 -> startActivity(Intent(this, QrActivity::class.java))
+                }
+            }
+            .show()
+    }
+
+    private fun showCreateGroup() {
+        val contacts = Store.contacts(this).filter { !it.blocked }
+        if (contacts.isEmpty()) {
+            Toast.makeText(
+                this, "Add a contact first, then create a group", Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+        val nameInput = EditText(this).apply {
+            hint = "Group name"
+            setPadding(dp(20), dp(16), dp(20), dp(16))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("New group")
+            .setView(nameInput)
+            .setPositiveButton("Next") { _, _ ->
+                val name = nameInput.text.toString().trim()
+                if (name.isEmpty()) {
+                    Toast.makeText(this, "Give the group a name", Toast.LENGTH_SHORT)
+                        .show()
+                    return@setPositiveButton
+                }
+                pickGroupMembers(name, contacts)
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun pickGroupMembers(name: String, contacts: List<Contact>) {
+        val checked = BooleanArray(contacts.size)
+        AlertDialog.Builder(this)
+            .setTitle("Add members")
+            .setMultiChoiceItems(
+                contacts.map { it.displayName() }.toTypedArray(), checked
+            ) { _, which, isChecked -> checked[which] = isChecked }
+            .setPositiveButton("Create") { _, _ ->
+                val chosen = contacts.filterIndexed { i, _ -> checked[i] }
+                if (chosen.isEmpty()) {
+                    Toast.makeText(
+                        this, "Pick at least one member", Toast.LENGTH_SHORT
+                    ).show()
+                    return@setPositiveButton
+                }
+                createGroup(name, chosen)
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun createGroup(name: String, chosen: List<Contact>) {
+        val myId = Identity.myId(this)
+        val random = java.security.SecureRandom()
+        val groupId = buildString {
+            repeat(Identity.ID_LENGTH) {
+                append(Identity.ALPHABET[random.nextInt(Identity.ALPHABET.length)])
+            }
+        }
+        val group = Group(
+            id = groupId,
+            name = name,
+            creatorId = myId,
+            members = listOf(myId) + chosen.map { it.id },
+            keyB64 = Crypto.newGroupKeyB64()
+        )
+        Store.saveGroup(this, group)
+        var queued = 0
+        for (member in chosen) {
+            if (!MeshEngine.inviteToGroup(group, member.id)) queued++
+        }
+        refresh()
+        Toast.makeText(
+            this,
+            if (queued == 0) "Group created 🔒"
+            else "Group created — $queued invite(s) waiting for their " +
+                "encryption key (they'll get it when their profile arrives)",
+            Toast.LENGTH_LONG
+        ).show()
+        startActivity(
+            Intent(this, ChatActivity::class.java)
+                .putExtra(ChatActivity.EXTRA_GROUP_ID, group.id)
+                .putExtra(ChatActivity.EXTRA_CONTACT_NAME, group.name)
+        )
+    }
+
+    private fun showGroupMenu(group: Group) {
+        val actions = mutableListOf<String>()
+        actions += if (group.pinned) "Unpin" else "Pin"
+        actions += if (group.archived) "Unarchive" else "Archive"
+        actions += if (group.muted) "Unmute" else "Mute"
+        actions += "Clear history"
+        actions += if (group.left) "Delete group" else "Leave group"
+        AlertDialog.Builder(this)
+            .setTitle(group.name)
+            .setItems(actions.toTypedArray()) { _, which ->
+                when (actions[which]) {
+                    "Pin", "Unpin" -> Store.updateGroup(this, group.id) {
+                        it.copy(pinned = !it.pinned)
+                    }
+                    "Archive", "Unarchive" -> Store.updateGroup(this, group.id) {
+                        it.copy(archived = !it.archived)
+                    }
+                    "Mute", "Unmute" -> Store.updateGroup(this, group.id) {
+                        it.copy(muted = !it.muted)
+                    }
+                    "Clear history" -> confirmAction(
+                        "Clear history in ${group.name}?"
+                    ) {
+                        Store.clearHistory(this, group.chatKey())
+                        Store.clearUnread(this, group.chatKey())
+                        refresh()
+                    }
+                    "Leave group" -> confirmAction("Leave ${group.name}?") {
+                        val myId = Identity.myId(this)
+                        val updated = group.copy(
+                            members = group.members - myId, left = true
+                        )
+                        Store.saveGroup(this, updated)
+                        group.members.forEach {
+                            if (it != myId) {
+                                MeshEngine.sendGroupUpdate(updated, "leave", it)
+                            }
+                        }
+                        refresh()
+                    }
+                    "Delete group" -> confirmAction(
+                        "Delete ${group.name} and its messages from this phone?"
+                    ) {
+                        Store.deleteGroup(this, group.id)
+                        refresh()
+                    }
+                }
+                refresh()
+            }
+            .show()
     }
 
     // ---- Chat list management ----
@@ -436,8 +615,11 @@ class MainActivity : AppCompatActivity() {
                 "no server, no sign-up. Your Mesh ID is your address.\n\n" +
                 "Honest limits: messages only reach as far as nearby Mesh " +
                 "phones can relay them; undelivered messages keep retrying " +
-                "for 24 hours. Profile photos stay on your phone. " +
-                "Encryption and group chats are planned for a later phase."
+                "for 24 hours. Profile photos stay on your phone.\n\n" +
+                "🔒 Chats are end-to-end encrypted (ECDH + AES-256-GCM) " +
+                "once keys are exchanged via profile or QR code; group " +
+                "chats use a shared group key. Relay phones can see who " +
+                "is messaging whom, but not the content."
         ))
 
         container.addView(sectionLabel("DANGER ZONE"))
@@ -561,6 +743,43 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<View>(R.id.tabPhotoRow).setOnClickListener {
             photoLauncher.launch("image/*")
+        }
+        // QR rows added programmatically under the ID card.
+        val shareRow = findViewById<View>(R.id.tabShareRow)
+        val card = shareRow.parent as? android.view.ViewGroup
+        if (card != null && card.findViewWithTag<View>("qrRows") == null) {
+            val qrRow = TextView(this).apply {
+                tag = "qrRows"
+                text = "My QR Code  ›"
+                textSize = 17f
+                setTextColor(
+                    ContextCompat.getColor(this@MainActivity, R.color.ios_blue)
+                )
+                setPadding(dp(16), dp(14), dp(16), dp(14))
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    startActivity(Intent(this@MainActivity, QrActivity::class.java))
+                }
+            }
+            val scanRow = TextView(this).apply {
+                text = "Scan QR Code  ›"
+                textSize = 17f
+                setTextColor(
+                    ContextCompat.getColor(this@MainActivity, R.color.ios_blue)
+                )
+                setPadding(dp(16), dp(14), dp(16), dp(14))
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    startActivity(
+                        Intent(this@MainActivity, QrActivity::class.java)
+                            .putExtra(QrActivity.EXTRA_SCAN, true)
+                    )
+                }
+            }
+            card.addView(qrRow)
+            card.addView(scanRow)
         }
         findViewById<Button>(R.id.tabSaveButton).setOnClickListener {
             val name = findViewById<EditText>(R.id.tabNameInput).text.toString().trim()
@@ -700,15 +919,23 @@ class MainActivity : AppCompatActivity() {
     }
 
     private data class ChatRow(
-        val contact: Contact,
+        val contact: Contact?,
+        val group: Group? = null,
         val lastMessage: ChatMessage?,
         val unread: Int,
         val searchSnippet: String? = null
-    )
+    ) {
+        fun title(): String = group?.name ?: contact?.displayName() ?: ""
+        fun chatId(): String = group?.id ?: contact?.id ?: ""
+        fun chatKey(): String = group?.chatKey() ?: contact?.id ?: ""
+        fun pinned(): Boolean = group?.pinned ?: contact?.pinned ?: false
+        fun archived(): Boolean = group?.archived ?: contact?.archived ?: false
+        fun muted(): Boolean = group?.muted ?: contact?.muted ?: false
+    }
 
     private class ContactsAdapter(
-        private val onClick: (Contact) -> Unit,
-        private val onLongPress: (Contact) -> Unit
+        private val onClick: (ChatRow) -> Unit,
+        private val onLongPress: (ChatRow) -> Unit
     ) : RecyclerView.Adapter<ContactsAdapter.Holder>() {
 
         private var rows: List<ChatRow> = emptyList()
@@ -732,10 +959,12 @@ class MainActivity : AppCompatActivity() {
         override fun onBindViewHolder(holder: Holder, position: Int) {
             val row = rows[position]
             val contact = row.contact
-            Avatar.bind(holder.avatar, contact.displayName(), contact.id)
-            holder.name.text = (if (contact.pinned) "📌 " else "") +
-                contact.displayName() +
-                if (contact.muted) " 🔕" else ""
+            val group = row.group
+            Avatar.bind(holder.avatar, row.title(), row.chatId())
+            holder.name.text = (if (row.pinned()) "📌 " else "") +
+                (if (group != null) "👥 " else "") +
+                row.title() +
+                if (row.muted()) " 🔕" else ""
 
             val last = row.lastMessage
             when {
@@ -743,13 +972,21 @@ class MainActivity : AppCompatActivity() {
                     holder.preview.text = row.searchSnippet
                     holder.time.text = last?.let { formatListTime(it.timestamp) } ?: ""
                 }
-                contact.blocked -> {
+                contact?.blocked == true -> {
                     holder.preview.text = "Blocked"
                     holder.time.text = ""
                 }
+                group?.left == true -> {
+                    holder.preview.text = "You left this group"
+                    holder.time.text = last?.let { formatListTime(it.timestamp) } ?: ""
+                }
                 last == null -> {
-                    holder.preview.text = contact.about.ifBlank {
-                        Identity.format(contact.id)
+                    holder.preview.text = when {
+                        group != null -> "${group.members.size} members"
+                        contact != null -> contact.about.ifBlank {
+                            Identity.format(contact.id)
+                        }
+                        else -> ""
                     }
                     holder.time.text = ""
                 }
@@ -758,8 +995,12 @@ class MainActivity : AppCompatActivity() {
                     holder.time.text = formatListTime(last.timestamp)
                 }
                 else -> {
-                    holder.preview.text =
-                        if (last.outgoing) "You: ${last.text}" else last.text
+                    holder.preview.text = when {
+                        last.outgoing -> "You: ${last.text}"
+                        group != null && last.senderName.isNotBlank() ->
+                            "${last.senderName}: ${last.text}"
+                        else -> last.text
+                    }
                     holder.time.text = formatListTime(last.timestamp)
                 }
             }
@@ -776,9 +1017,9 @@ class MainActivity : AppCompatActivity() {
             )
             holder.name.setTypeface(null, Typeface.BOLD)
 
-            holder.itemView.setOnClickListener { onClick(contact) }
+            holder.itemView.setOnClickListener { onClick(row) }
             holder.itemView.setOnLongClickListener {
-                onLongPress(contact)
+                onLongPress(row)
                 true
             }
         }

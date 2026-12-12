@@ -64,14 +64,10 @@ small fragments, so their maximum message length is much shorter.
   Bluetooth signal. There is no way around that; it is physics, not an app
   limitation.
 - **Text only.** No voice, photos, or files yet.
-- **No encryption yet.** Packets are addressed by ID and other phones
-  ignore messages not meant for them, but a determined listener with the
-  right tools could read broadcast text. Do not send secrets in v1.
-  End-to-end encryption is planned future work.
-- **No delivery guarantee.** If no chain of phones connects sender and
-  recipient, the message simply never arrives. There is no server to hold
-  it. (Store-and-forward — phones carrying messages and delivering them
-  later when they meet the recipient — is planned future work.)
+- **Delivery is best-effort.** If no chain of phones connects sender and
+  recipient, the message waits: undelivered messages keep retrying for
+  24 hours (store-and-forward on the sender's phone), but there is no
+  server to hold them forever.
 - Battery: continuous Bluetooth scanning/broadcasting uses noticeable
   battery. That is the price of always listening during a shutdown.
 
@@ -90,3 +86,32 @@ it as the `MeshMessenger-debug-apk` workflow artifact.
 Tech: native Android, Kotlin, plain Views, Material 3. minSdk 26,
 targetSdk 34. Contacts and messages are stored locally as JSON — no Room,
 no analytics, no tracking, no network calls of any kind.
+
+## Encryption (Phase 2)
+
+Chats are end-to-end encrypted once both phones hold each other's public
+key — exchanged automatically in profile packets, or instantly by scanning
+a QR code (Profile → My QR Code / Scan QR Code).
+
+- Each install generates a long-term **EC P-256** identity keypair. The
+  private key lives in the **Android Keystore** (hardware-backed where
+  supported) and never leaves the phone; a software-key fallback in
+  app-private storage covers devices without Keystore EC agreement.
+- Pairwise secret = **ECDH**, then **HKDF-SHA256** (info
+  `mesh-messenger-e2e-v1`) → AES-256 key. Every payload (messages,
+  reactions, edits, deletes, acks, read receipts, typing) is
+  **AES-256-GCM** with a random 12-byte IV. Relay phones forward
+  ciphertext only.
+- **Group chats** use a random 256-bit group key, distributed to each
+  member inside the pairwise-encrypted channel (invites queue until the
+  member's key is known — the key is never sent in plaintext). Removing
+  a member rotates the group key.
+- Each chat shows its honest state: 🔒 encrypted, or "not yet encrypted"
+  before keys arrive. Contact info shows a **safety number** to compare
+  in person; a changed key raises a visible warning.
+
+Limitations, honestly: **no forward secrecy / ratchet yet** — if a
+long-term private key were extracted, past messages to that contact could
+be decrypted. **Metadata is visible** to relay phones (sender/recipient
+Mesh IDs, timing, size); only content is encrypted. Profile packets
+(name, about, public key) are plaintext by design.
