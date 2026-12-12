@@ -28,7 +28,7 @@ android {
                 storePassword = System.getenv("MESH_KEYSTORE_PASSWORD")
                 keyAlias = System.getenv("MESH_KEY_ALIAS") ?: "mesh"
                 keyPassword = System.getenv("MESH_KEY_PASSWORD")
-                storeType = "PKCS12"
+                storeType = System.getenv("MESH_STORE_TYPE") ?: "PKCS12"
             }
         }
     }
