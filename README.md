@@ -11,6 +11,14 @@ can travel.
 The app does not even declare the `INTERNET` permission: it cannot use the
 internet if it wanted to.
 
+## Download
+
+**[Download Mesh Messenger (APK)](https://github.com/JustYaaro/Mesh-Messenger-/releases/latest/download/MeshMessenger.apk)**
+
+That link always serves the newest release — share it as-is. Installing a
+newer APK over the existing app updates it in place, keeping your Mesh ID,
+contacts and messages.
+
 ## Language
 
 English and Myanmar (မြန်မာ) are built in. Settings → Language switches
@@ -98,8 +106,9 @@ gradle assembleDebug
 # APK: app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Every push to `main` also builds a debug APK on GitHub Actions and uploads
-it as the `MeshMessenger-debug-apk` workflow artifact.
+Every push to `main` also builds a signed release APK on GitHub Actions,
+publishes it as a GitHub Release (`MeshMessenger.apk`), and uploads it as
+the `MeshMessenger-apk` workflow artifact.
 
 Tech: native Android, Kotlin, plain Views, Material 3. minSdk 26,
 targetSdk 34. Contacts and messages are stored locally as JSON — no Room,
