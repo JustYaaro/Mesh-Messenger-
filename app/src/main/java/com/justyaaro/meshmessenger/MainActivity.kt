@@ -172,10 +172,19 @@ class MainActivity : AppCompatActivity() {
 
     private fun selectTab(tab: Int) {
         selectedTab = tab
-        chatsPane.visibility = if (tab == 0) View.VISIBLE else View.GONE
-        profilePane.visibility = if (tab == 1) View.VISIBLE else View.GONE
-        nearbyPane.visibility = if (tab == 2) View.VISIBLE else View.GONE
-        settingsPane.visibility = if (tab == 3) View.VISIBLE else View.GONE
+        // Exactly one pane visible; cancel any running animation and
+        // reset transforms so rapid tab tapping can't leave a pane
+        // half-faded or offset over the selected one.
+        listOf(chatsPane, profilePane, nearbyPane, settingsPane)
+            .forEachIndexed { i, pane ->
+                pane.animate().cancel()
+                pane.alpha = 1f
+                pane.translationX = 0f
+                pane.translationY = 0f
+                pane.visibility = if (i == tab) View.VISIBLE else View.GONE
+            }
+        // Force a full repaint of the aurora backdrop on switch.
+        window.decorView.invalidate()
         val blue = ContextCompat.getColor(this, R.color.ios_blue)
         val gray = Color.parseColor("#8E8E93")
         val icons = listOf(

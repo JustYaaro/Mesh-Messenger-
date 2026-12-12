@@ -87,6 +87,14 @@ object Glass {
             val h = bounds.height().toFloat()
             if (w <= 0f || h <= 0f) return
 
+            // The scrim below leaves paint.alpha at its low value, and
+            // Paint alpha multiplies shader output — without this reset
+            // every repaint after the first draws the "opaque" base at
+            // ~20% opacity and the previous frame ghosts through
+            // (tab screens overlapping). Start every draw fully opaque.
+            paint.alpha = 255
+            paint.color = Color.WHITE
+
             // Base wash.
             paint.shader = LinearGradient(
                 0f, 0f, 0f, h,
@@ -119,6 +127,10 @@ object Glass {
                 Color.argb(if (subtle) 104 else 56, 255, 255, 255)
             }
             canvas.drawRect(0f, 0f, w, h, paint)
+
+            // Leave the paint opaque for the next draw (see above).
+            paint.alpha = 255
+            paint.color = Color.WHITE
         }
 
         private fun blob(
