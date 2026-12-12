@@ -132,7 +132,7 @@ class ChatActivity : AppCompatActivity() {
             )
             // Keep the bubble from stretching across the whole row.
             val maxWidth = (holder.itemView.resources.displayMetrics.widthPixels * 0.78f).toInt()
-            holder.bubble.maxWidth = maxWidth
+            holder.text.maxWidth = maxWidth
         }
 
         private fun isSameDay(a: Long, b: Long): Boolean {
