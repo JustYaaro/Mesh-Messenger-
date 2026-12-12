@@ -28,25 +28,24 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Decode signing keystore
+      - name: Build release APK (unsigned)
         env:
-          MESH_KEYSTORE_BASE64: ${{ secrets.MESH_KEYSTORE_BASE64 }}
-          MESH_KEYSTORE_PASSWORD: ${{ secrets.MESH_KEYSTORE_PASSWORD }}
-        run: |
-          echo "$MESH_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/mesh-release.p12"
-          keytool -importkeystore -srckeystore "$RUNNER_TEMP/mesh-release.p12" -srcstoretype PKCS12 -srcstorepass "$MESH_KEYSTORE_PASSWORD" -destkeystore "$RUNNER_TEMP/mesh-release.jks" -deststoretype JKS -deststorepass "$MESH_KEYSTORE_PASSWORD" -noprompt
-
-      - name: Build signed release APK
-        env:
-          MESH_KEYSTORE_PATH: ${{ runner.temp }}/mesh-release.jks
-          MESH_STORE_TYPE: JKS
-          MESH_KEYSTORE_PASSWORD: ${{ secrets.MESH_KEYSTORE_PASSWORD }}
-          MESH_KEY_ALIAS: ${{ secrets.MESH_KEY_ALIAS }}
-          MESH_KEY_PASSWORD: ${{ secrets.MESH_KEY_PASSWORD }}
           VERSION_CODE: ${{ github.run_number }}
         run: |
           export VERSION_CODE=$((VERSION_CODE + 100))
           gradle assembleRelease --stacktrace
+
+      - name: Sign APK with permanent key
+        env:
+          MESH_KEY_B64: ${{ secrets.MESH_KEY_B64 }}
+          MESH_CERT_B64: ${{ secrets.MESH_CERT_B64 }}
+        run: |
+          echo "$MESH_KEY_B64" | base64 -d > "$RUNNER_TEMP/mesh-key.pk8"
+          echo "$MESH_CERT_B64" | base64 -d > "$RUNNER_TEMP/mesh-cert.der"
+          BT="$ANDROID_HOME/build-tools/34.0.0"
+          "$BT/zipalign" -f 4 app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
+          "$BT/apksigner" sign --key "$RUNNER_TEMP/mesh-key.pk8" --cert "$RUNNER_TEMP/mesh-cert.der" --out app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/aligned.apk"
+          "$BT/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
