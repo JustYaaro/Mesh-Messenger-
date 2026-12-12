@@ -1,9 +1,6 @@
 package com.justyaaro.meshmessenger
 
 import android.Manifest
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -13,22 +10,30 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.floatingactionbutton.FloatingActionButton
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 
+/**
+ * WhatsApp-style chat list. First launch routes to the welcome page and
+ * profile setup; existing installs (ID already created) skip straight here.
+ */
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var myIdText: TextView
-    private lateinit var myNameInput: EditText
     private lateinit var statusText: TextView
+    private lateinit var myAvatar: TextView
     private lateinit var permissionButton: Button
-    private lateinit var contactIdInput: EditText
-    private lateinit var contactNameInput: EditText
     private lateinit var emptyContactsText: TextView
     private lateinit var contactsAdapter: ContactsAdapter
 
@@ -42,43 +47,33 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        if (!Identity.welcomeSeen(this)) {
+            if (Identity.hasId(this)) {
+                // Existing install from before the welcome page: don't force
+                // onboarding, just mark it seen and continue as before.
+                Identity.markWelcomeSeen(this)
+            } else {
+                startActivity(Intent(this, WelcomeActivity::class.java))
+                finish()
+                return
+            }
+        }
+
         setContentView(R.layout.activity_main)
 
-        myIdText = findViewById(R.id.myIdText)
-        myNameInput = findViewById(R.id.myNameInput)
         statusText = findViewById(R.id.statusText)
+        myAvatar = findViewById(R.id.myAvatar)
         permissionButton = findViewById(R.id.permissionButton)
-        contactIdInput = findViewById(R.id.contactIdInput)
-        contactNameInput = findViewById(R.id.contactNameInput)
         emptyContactsText = findViewById(R.id.emptyContactsText)
 
-        myIdText.text = Identity.format(Identity.myId(this))
-        myNameInput.setText(Identity.myName(this))
-
-        findViewById<Button>(R.id.copyIdButton).setOnClickListener {
-            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            clipboard.setPrimaryClip(
-                ClipData.newPlainText("Mesh Messenger ID", Identity.format(Identity.myId(this)))
-            )
-            Toast.makeText(this, "ID copied", Toast.LENGTH_SHORT).show()
-        }
-        findViewById<Button>(R.id.shareIdButton).setOnClickListener {
-            val share = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(
-                    Intent.EXTRA_TEXT,
-                    "My Mesh Messenger ID is ${Identity.format(Identity.myId(this@MainActivity))} — " +
-                        "add me and we can message without internet."
-                )
-            }
-            startActivity(Intent.createChooser(share, "Share my ID"))
-        }
-        findViewById<Button>(R.id.saveNameButton).setOnClickListener {
-            Identity.setMyName(this, myNameInput.text.toString())
-            Toast.makeText(this, "Name saved", Toast.LENGTH_SHORT).show()
+        myAvatar.setOnClickListener {
+            startActivity(Intent(this, ProfileActivity::class.java))
         }
         permissionButton.setOnClickListener { requestNeededPermissions() }
-        findViewById<Button>(R.id.addContactButton).setOnClickListener { addContact() }
+        findViewById<FloatingActionButton>(R.id.addContactFab).setOnClickListener {
+            showAddContactDialog()
+        }
 
         contactsAdapter = ContactsAdapter { contact ->
             startActivity(
@@ -96,6 +91,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (!::contactsAdapter.isInitialized) return
         MeshEngine.listeners.add(refreshListener)
         startMeshService()
         refresh()
@@ -108,15 +104,59 @@ class MainActivity : AppCompatActivity() {
 
     private fun refresh() {
         statusText.text = MeshEngine.statusText
+        Avatar.bind(
+            myAvatar,
+            Identity.myName(this).ifBlank { "?" },
+            Identity.myId(this)
+        )
         permissionButton.visibility =
             if (MeshEngine.hasBlePermissions(this)) View.GONE else View.VISIBLE
-        val contacts = Store.contacts(this)
-        contactsAdapter.submit(contacts)
-        emptyContactsText.visibility = if (contacts.isEmpty()) View.VISIBLE else View.GONE
+
+        val rows = Store.contacts(this).map { contact ->
+            ChatRow(
+                contact = contact,
+                lastMessage = Store.lastMessage(this, contact.id),
+                unread = Store.unreadCount(this, contact.id)
+            )
+        }.sortedWith(
+            compareByDescending<ChatRow> { it.lastMessage?.timestamp ?: 0L }
+                .thenBy { it.contact.name.lowercase() }
+        )
+        contactsAdapter.submit(rows)
+        emptyContactsText.visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
     }
 
-    private fun addContact() {
-        val id = Identity.normalize(contactIdInput.text.toString())
+    private fun showAddContactDialog() {
+        val padding = (20 * resources.displayMetrics.density).toInt()
+        val idInput = EditText(this).apply {
+            hint = getString(R.string.contact_id_hint)
+            inputType = android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+            maxLines = 1
+        }
+        val nameInput = EditText(this).apply {
+            hint = getString(R.string.contact_name_hint)
+            inputType = android.text.InputType.TYPE_TEXT_VARIATION_PERSON_NAME or
+                android.text.InputType.TYPE_TEXT_FLAG_CAP_WORDS
+            maxLines = 1
+        }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(padding, padding / 2, padding, 0)
+            addView(idInput)
+            addView(nameInput)
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.add_contact_title)
+            .setView(container)
+            .setPositiveButton(R.string.add) { _, _ ->
+                addContact(idInput.text.toString(), nameInput.text.toString())
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun addContact(rawId: String, rawName: String) {
+        val id = Identity.normalize(rawId)
         if (id == null) {
             Toast.makeText(
                 this,
@@ -129,9 +169,7 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "That is your own ID", Toast.LENGTH_SHORT).show()
             return
         }
-        Store.upsertContact(this, id, contactNameInput.text.toString().trim())
-        contactIdInput.text.clear()
-        contactNameInput.text.clear()
+        Store.upsertContact(this, id, rawName.trim())
         refresh()
         Toast.makeText(this, "Contact added", Toast.LENGTH_SHORT).show()
     }
@@ -164,14 +202,22 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private data class ChatRow(
+        val contact: Contact,
+        val lastMessage: ChatMessage?,
+        val unread: Int
+    )
+
     private class ContactsAdapter(
         private val onClick: (Contact) -> Unit
     ) : RecyclerView.Adapter<ContactsAdapter.Holder>() {
 
-        private var contacts: List<Contact> = emptyList()
+        private var rows: List<ChatRow> = emptyList()
+        private val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
+        private val dateFormat = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault())
 
-        fun submit(list: List<Contact>) {
-            contacts = list
+        fun submit(list: List<ChatRow>) {
+            rows = list
             notifyDataSetChanged()
         }
 
@@ -181,18 +227,54 @@ class MainActivity : AppCompatActivity() {
             return Holder(view)
         }
 
-        override fun getItemCount(): Int = contacts.size
+        override fun getItemCount(): Int = rows.size
 
         override fun onBindViewHolder(holder: Holder, position: Int) {
-            val contact = contacts[position]
+            val row = rows[position]
+            val contact = row.contact
+            Avatar.bind(holder.avatar, contact.name, contact.id)
             holder.name.text = contact.name
-            holder.id.text = Identity.format(contact.id)
+
+            val last = row.lastMessage
+            if (last == null) {
+                holder.preview.text = Identity.format(contact.id)
+                holder.time.text = ""
+            } else {
+                holder.preview.text =
+                    if (last.outgoing) "You: ${last.text}" else last.text
+                holder.time.text = formatListTime(last.timestamp)
+            }
+
+            if (row.unread > 0) {
+                holder.unread.visibility = View.VISIBLE
+                holder.unread.text = if (row.unread > 99) "99+" else row.unread.toString()
+                holder.preview.setTypeface(null, android.graphics.Typeface.BOLD)
+            } else {
+                holder.unread.visibility = View.GONE
+                holder.preview.setTypeface(null, android.graphics.Typeface.NORMAL)
+            }
+
             holder.itemView.setOnClickListener { onClick(contact) }
         }
 
+        private fun formatListTime(timestamp: Long): String {
+            val then = Calendar.getInstance().apply { timeInMillis = timestamp }
+            val now = Calendar.getInstance()
+            val sameDay = then.get(Calendar.YEAR) == now.get(Calendar.YEAR) &&
+                then.get(Calendar.DAY_OF_YEAR) == now.get(Calendar.DAY_OF_YEAR)
+            if (sameDay) return timeFormat.format(Date(timestamp))
+            val yesterday = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
+            val isYesterday = then.get(Calendar.YEAR) == yesterday.get(Calendar.YEAR) &&
+                then.get(Calendar.DAY_OF_YEAR) == yesterday.get(Calendar.DAY_OF_YEAR)
+            return if (isYesterday) "Yesterday" else dateFormat.format(Date(timestamp))
+        }
+
         class Holder(view: View) : RecyclerView.ViewHolder(view) {
+            val avatar: TextView = view.findViewById(R.id.contactAvatar)
             val name: TextView = view.findViewById(R.id.contactName)
-            val id: TextView = view.findViewById(R.id.contactId)
+            val preview: TextView = view.findViewById(R.id.contactPreview)
+            val time: TextView = view.findViewById(R.id.contactTime)
+            val unread: TextView = view.findViewById(R.id.contactUnread)
         }
     }
 }

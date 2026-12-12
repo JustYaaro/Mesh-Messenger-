@@ -2,5 +2,12 @@
 <resources>
     <color name="mesh_teal">#0E7C86</color>
     <color name="mesh_teal_dark">#0A5A62</color>
+    <color name="mesh_green">#128C7E</color>
     <color name="ic_launcher_background">#0E7C86</color>
+    <color name="chat_bg">#ECE5DD</color>
+    <color name="bubble_out">#D9FDD3</color>
+    <color name="bubble_in">#FFFFFF</color>
+    <color name="date_chip_bg">#FFFFFF</color>
+    <color name="id_card_bg">#E6F4F5</color>
+    <color name="muted_text">#667781</color>
 </resources>

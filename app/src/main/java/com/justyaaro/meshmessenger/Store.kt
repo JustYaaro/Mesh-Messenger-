@@ -18,6 +18,7 @@ object Store {
     private const val PREFS = "mesh_store"
     private const val KEY_CONTACTS = "contacts"
     private const val KEY_MESSAGES = "messages"
+    private const val KEY_UNREAD = "unread"
 
     @Synchronized
     fun contacts(context: Context): List<Contact> {
@@ -79,6 +80,31 @@ object Store {
         )
         all.put(contactId, array)
         prefs(context).edit().putString(KEY_MESSAGES, all.toString()).apply()
+    }
+
+    /** Most recent message with a contact, for the chat-list preview. */
+    @Synchronized
+    fun lastMessage(context: Context, contactId: String): ChatMessage? =
+        messages(context, contactId).lastOrNull()
+
+    @Synchronized
+    fun unreadCount(context: Context, contactId: String): Int =
+        JSONObject(prefs(context).getString(KEY_UNREAD, "{}") ?: "{}").optInt(contactId, 0)
+
+    @Synchronized
+    fun incrementUnread(context: Context, contactId: String) {
+        val all = JSONObject(prefs(context).getString(KEY_UNREAD, "{}") ?: "{}")
+        all.put(contactId, all.optInt(contactId, 0) + 1)
+        prefs(context).edit().putString(KEY_UNREAD, all.toString()).apply()
+    }
+
+    @Synchronized
+    fun clearUnread(context: Context, contactId: String) {
+        val all = JSONObject(prefs(context).getString(KEY_UNREAD, "{}") ?: "{}")
+        if (all.has(contactId)) {
+            all.remove(contactId)
+            prefs(context).edit().putString(KEY_UNREAD, all.toString()).apply()
+        }
     }
 
     private fun saveContacts(context: Context, list: List<Contact>) {

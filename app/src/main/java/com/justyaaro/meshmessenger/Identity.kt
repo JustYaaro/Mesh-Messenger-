@@ -21,6 +21,21 @@ object Identity {
     private const val PREFS = "mesh_identity"
     private const val KEY_ID = "my_id"
     private const val KEY_NAME = "my_name"
+    private const val KEY_WELCOME_SEEN = "welcome_seen"
+
+    /** True if an ID was already generated on an earlier launch (does not create one). */
+    fun hasId(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_ID, null)?.length == ID_LENGTH
+
+    fun welcomeSeen(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_WELCOME_SEEN, false)
+
+    fun markWelcomeSeen(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_WELCOME_SEEN, true).apply()
+    }
 
     /** Returns the stored ID (8 chars, no dash), generating it once if needed. */
     fun myId(context: Context): String {

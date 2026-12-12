@@ -396,6 +396,7 @@ object MeshEngine {
             packet.senderId,
             ChatMessage(text, System.currentTimeMillis(), outgoing = false)
         )
+        Store.incrementUnread(context, packet.senderId)
         notifyIncoming(context, packet.senderId, text)
         notifyListeners()
     }

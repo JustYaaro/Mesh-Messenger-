@@ -11,10 +11,20 @@
     <string name="contact_name_hint">Contact name</string>
     <string name="add">Add</string>
     <string name="contacts_title">Contacts</string>
-    <string name="no_contacts">No contacts yet. Add someone by their ID above.</string>
+    <string name="no_contacts">No chats yet.\n\nTap the + button and add someone by their Mesh ID. Both phones need Mesh Messenger installed and Bluetooth switched on — messages travel phone-to-phone, no internet needed.</string>
     <string name="honest_note">Mesh Messenger works only when other Mesh Messenger phones are nearby — there is no internet and no server. Messages hop phone-to-phone, so the more people nearby have the app, the further messages can travel. Bluetooth must stay on.</string>
-    <string name="message_hint">Type a message…</string>
+    <string name="message_hint">Message</string>
     <string name="send">Send</string>
     <string name="service_title">Mesh Messenger is active</string>
     <string name="service_text">Listening for nearby Mesh Messenger phones</string>
+
+    <string name="welcome_tagline">Messaging without internet.\nNo server. No sign-up.</string>
+    <string name="welcome_points">📡  Messages hop phone-to-phone over Bluetooth\n\n🪪  Your Mesh ID is your address — share it so people can reach you\n\n🌐  Works when the internet is down, as long as Mesh phones are nearby</string>
+    <string name="welcome_honest">Mesh Messenger needs other Mesh Messenger phones nearby and Bluetooth on. The more people around you have it, the further messages travel.</string>
+    <string name="get_started">Get Started</string>
+
+    <string name="profile_title">Profile</string>
+    <string name="display_name_label">DISPLAY NAME</string>
+    <string name="my_mesh_id_label">MY MESH ID</string>
+    <string name="id_never_changes">This ID never changes. It is how people reach you.</string>
 </resources>

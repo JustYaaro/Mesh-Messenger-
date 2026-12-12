@@ -9,6 +9,14 @@ can travel.
 The app does not even declare the `INTERNET` permission: it cannot use the
 internet if it wanted to.
 
+## App flow (v1.1)
+
+First launch shows a welcome page, then profile setup: pick a display name
+and see your Mesh ID (copy/share it from there). After that the app opens
+to a WhatsApp-style chat list — tap your avatar in the top bar anytime to
+open your profile, tap **+** to add a contact by ID. Existing installs keep
+their ID, contacts and messages; the welcome page is only for new phones.
+
 ## How IDs work
 
 There is no registration. The first time you open the app, your phone
