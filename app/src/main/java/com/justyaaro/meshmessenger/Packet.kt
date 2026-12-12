@@ -80,12 +80,13 @@ data class Packet(
             senderId: String,
             recipientId: String,
             text: String,
-            maxPayload: Int
+            maxPayload: Int,
+            fixedMessageId: Int? = null
         ): List<Packet>? {
             val data = text.toByteArray(Charsets.UTF_8)
             val total = maxOf(1, (data.size + maxPayload - 1) / maxPayload)
             if (total > MAX_CHUNKS) return null
-            val messageId = SecureRandom().nextInt(1 shl 24)
+            val messageId = fixedMessageId ?: SecureRandom().nextInt(1 shl 24)
             return (0 until total).map { index ->
                 val start = index * maxPayload
                 val end = minOf(start + maxPayload, data.size)

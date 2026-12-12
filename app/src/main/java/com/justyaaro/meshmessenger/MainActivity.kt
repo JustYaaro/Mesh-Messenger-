@@ -20,7 +20,11 @@ import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.TextView
+import android.widget.Switch
 import android.widget.Toast
+import android.graphics.BitmapFactory
+import android.net.Uri
+import java.io.File
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -48,9 +52,17 @@ class MainActivity : AppCompatActivity() {
     private lateinit var contactsAdapter: ContactsAdapter
     private lateinit var chatsPane: View
     private lateinit var profilePane: View
+    private lateinit var nearbyPane: View
+    private lateinit var settingsPane: View
 
     private var allRows: List<ChatRow> = emptyList()
-    private var profileTabSelected = false
+    private var selectedTab = 0 // 0 chats, 1 profile, 2 nearby, 3 settings
+    private var showArchived = false
+
+    private val photoLauncher =
+        registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+            if (uri != null) saveProfilePhoto(uri)
+        }
 
     private val refreshListener: () -> Unit = { refresh() }
 
@@ -61,6 +73,7 @@ class MainActivity : AppCompatActivity() {
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        Settings.applyAppearance(this)
         super.onCreate(savedInstanceState)
 
         if (!Identity.welcomeSeen(this)) {
@@ -84,13 +97,21 @@ class MainActivity : AppCompatActivity() {
         searchInput = findViewById(R.id.searchInput)
         chatsPane = findViewById(R.id.chatsPane)
         profilePane = findViewById(R.id.profilePane)
+        nearbyPane = findViewById(R.id.nearbyPane)
+        settingsPane = findViewById(R.id.settingsPane)
 
         permissionButton.setOnClickListener { requestNeededPermissions() }
         findViewById<ImageButton>(R.id.addContactButton).setOnClickListener {
             showAddContactDialog()
         }
-        findViewById<View>(R.id.tabChats).setOnClickListener { selectTab(profile = false) }
-        findViewById<View>(R.id.tabProfile).setOnClickListener { selectTab(profile = true) }
+        findViewById<View>(R.id.tabChats).setOnClickListener { selectTab(0) }
+        findViewById<View>(R.id.tabProfile).setOnClickListener { selectTab(1) }
+        findViewById<View>(R.id.tabNearby).setOnClickListener { selectTab(2) }
+        findViewById<View>(R.id.tabSettings).setOnClickListener { selectTab(3) }
+        findViewById<View>(R.id.archivedToggle).setOnClickListener {
+            showArchived = !showArchived
+            refresh()
+        }
 
         searchInput.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
@@ -98,19 +119,22 @@ class MainActivity : AppCompatActivity() {
             override fun afterTextChanged(s: Editable?) = applyFilter()
         })
 
-        contactsAdapter = ContactsAdapter { contact ->
-            startActivity(
-                Intent(this, ChatActivity::class.java)
-                    .putExtra(ChatActivity.EXTRA_CONTACT_ID, contact.id)
-                    .putExtra(ChatActivity.EXTRA_CONTACT_NAME, contact.name)
-            )
-        }
+        contactsAdapter = ContactsAdapter(
+            onClick = { contact ->
+                startActivity(
+                    Intent(this, ChatActivity::class.java)
+                        .putExtra(ChatActivity.EXTRA_CONTACT_ID, contact.id)
+                        .putExtra(ChatActivity.EXTRA_CONTACT_NAME, contact.displayName())
+                )
+            },
+            onLongPress = { contact -> showChatMenu(contact) }
+        )
         val list = findViewById<RecyclerView>(R.id.contactsList)
         list.layoutManager = LinearLayoutManager(this)
         list.adapter = contactsAdapter
 
         bindProfileTab()
-        selectTab(profile = false)
+        selectTab(0)
         requestNeededPermissions()
     }
 
@@ -127,21 +151,33 @@ class MainActivity : AppCompatActivity() {
         super.onPause()
     }
 
-    private fun selectTab(profile: Boolean) {
-        profileTabSelected = profile
-        chatsPane.visibility = if (profile) View.GONE else View.VISIBLE
-        profilePane.visibility = if (profile) View.VISIBLE else View.GONE
+    private fun selectTab(tab: Int) {
+        selectedTab = tab
+        chatsPane.visibility = if (tab == 0) View.VISIBLE else View.GONE
+        profilePane.visibility = if (tab == 1) View.VISIBLE else View.GONE
+        nearbyPane.visibility = if (tab == 2) View.VISIBLE else View.GONE
+        settingsPane.visibility = if (tab == 3) View.VISIBLE else View.GONE
         val blue = ContextCompat.getColor(this, R.color.ios_blue)
         val gray = Color.parseColor("#8E8E93")
-        findViewById<ImageView>(R.id.tabChatsIcon)
-            .setColorFilter(if (profile) gray else blue)
-        findViewById<ImageView>(R.id.tabProfileIcon)
-            .setColorFilter(if (profile) blue else gray)
-        findViewById<TextView>(R.id.tabChatsLabel)
-            .setTextColor(if (profile) gray else blue)
-        findViewById<TextView>(R.id.tabProfileLabel)
-            .setTextColor(if (profile) blue else gray)
-        if (profile) refreshProfileTab()
+        val icons = listOf(
+            R.id.tabChatsIcon, R.id.tabProfileIcon,
+            R.id.tabNearbyIcon, R.id.tabSettingsIcon
+        )
+        val labels = listOf(
+            R.id.tabChatsLabel, R.id.tabProfileLabel,
+            R.id.tabNearbyLabel, R.id.tabSettingsLabel
+        )
+        icons.forEachIndexed { i, id ->
+            findViewById<ImageView>(id).setColorFilter(if (i == tab) blue else gray)
+        }
+        labels.forEachIndexed { i, id ->
+            findViewById<TextView>(id).setTextColor(if (i == tab) blue else gray)
+        }
+        when (tab) {
+            1 -> refreshProfileTab()
+            2 -> refreshNearby()
+            3 -> refreshSettings()
+        }
     }
 
     private fun refresh() {
@@ -156,19 +192,36 @@ class MainActivity : AppCompatActivity() {
                 unread = Store.unreadCount(this, contact.id)
             )
         }.sortedWith(
-            compareByDescending<ChatRow> { it.lastMessage?.timestamp ?: 0L }
-                .thenBy { it.contact.name.lowercase() }
+            compareByDescending<ChatRow> { it.contact.pinned }
+                .thenByDescending { it.lastMessage?.timestamp ?: 0L }
+                .thenBy { it.contact.displayName().lowercase() }
         )
+        val archivedCount = allRows.count { it.contact.archived }
+        val toggle = findViewById<TextView>(R.id.archivedToggle)
+        toggle.visibility = if (archivedCount > 0) View.VISIBLE else View.GONE
+        toggle.text = if (showArchived) "Hide archived ($archivedCount)"
+        else "Archived ($archivedCount)"
         applyFilter()
-        if (profileTabSelected) refreshProfileTab()
+        when (selectedTab) {
+            1 -> refreshProfileTab()
+            2 -> refreshNearby()
+        }
     }
 
     private fun applyFilter() {
         val query = searchInput.text.toString().trim().lowercase()
-        val rows = if (query.isEmpty()) allRows else allRows.filter {
-            it.contact.name.lowercase().contains(query) ||
-                Identity.format(it.contact.id).lowercase().contains(query) ||
-                it.contact.id.lowercase().contains(query)
+        val visible = allRows.filter { it.contact.archived == showArchived }
+        val rows = if (query.isEmpty()) visible else visible.mapNotNull { row ->
+            val nameMatch = row.contact.displayName().lowercase().contains(query) ||
+                Identity.format(row.contact.id).lowercase().contains(query) ||
+                row.contact.id.lowercase().contains(query)
+            val matchingMessage = Store.messages(this, row.contact.id)
+                .lastOrNull { !it.deleted && it.text.lowercase().contains(query) }
+            when {
+                nameMatch -> row
+                matchingMessage != null -> row.copy(searchSnippet = matchingMessage.text)
+                else -> null
+            }
         }
         contactsAdapter.submit(rows)
         when {
@@ -182,6 +235,306 @@ class MainActivity : AppCompatActivity() {
             }
             else -> emptyState.visibility = View.GONE
         }
+    }
+
+    // ---- Chat list management ----
+
+    private fun showChatMenu(contact: Contact) {
+        val actions = mutableListOf<String>()
+        actions += if (contact.pinned) "Unpin" else "Pin"
+        actions += if (contact.archived) "Unarchive" else "Archive"
+        actions += if (contact.muted) "Unmute" else "Mute"
+        actions += if (contact.blocked) "Unblock" else "Block"
+        actions += "Clear history"
+        actions += "Delete chat"
+        AlertDialog.Builder(this)
+            .setTitle(contact.displayName())
+            .setItems(actions.toTypedArray()) { _, which ->
+                when (actions[which]) {
+                    "Pin", "Unpin" -> Store.updateContact(this, contact.id) {
+                        it.copy(pinned = !it.pinned)
+                    }
+                    "Archive", "Unarchive" -> Store.updateContact(this, contact.id) {
+                        it.copy(archived = !it.archived)
+                    }
+                    "Mute", "Unmute" -> Store.updateContact(this, contact.id) {
+                        it.copy(muted = !it.muted)
+                    }
+                    "Block", "Unblock" -> Store.updateContact(this, contact.id) {
+                        it.copy(blocked = !it.blocked)
+                    }
+                    "Clear history" -> confirmAction(
+                        "Clear history with ${contact.displayName()}?"
+                    ) {
+                        Store.clearHistory(this, contact.id)
+                        Store.clearUnread(this, contact.id)
+                        refresh()
+                    }
+                    "Delete chat" -> confirmAction(
+                        "Delete chat with ${contact.displayName()}? " +
+                            "The contact and all messages will be removed from this phone."
+                    ) {
+                        Store.deleteContact(this, contact.id)
+                        refresh()
+                    }
+                }
+                refresh()
+            }
+            .show()
+    }
+
+    private fun confirmAction(message: String, action: () -> Unit) {
+        AlertDialog.Builder(this)
+            .setMessage(message)
+            .setPositiveButton("Yes") { _, _ -> action() }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    // ---- Nearby tab ----
+
+    private fun refreshNearby() {
+        val container = findViewById<android.widget.LinearLayout>(R.id.nearbyContainer)
+        container.removeAllViews()
+        container.addView(largeTitle("Nearby"))
+        container.addView(secondaryText(
+            "Mesh phones heard over Bluetooth recently. " +
+                "Tap one to add or message them — no internet involved."
+        ))
+        val heard = Store.heard(this)
+            .filterKeys { it != Identity.myId(this) }
+            .entries.sortedByDescending { it.value }
+        if (heard.isEmpty()) {
+            container.addView(secondaryText(
+                "No Mesh phones heard yet. Keep Bluetooth on and stay near " +
+                    "other Mesh Messenger phones."
+            ))
+            return
+        }
+        for ((id, lastSeen) in heard) {
+            val contact = Store.contact(this, id)
+            val name = contact?.displayName() ?: Identity.format(id)
+            val row = android.widget.LinearLayout(this).apply {
+                orientation = android.widget.LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(dp(20), dp(10), dp(20), dp(10))
+                isClickable = true
+                isFocusable = true
+                setBackgroundResource(
+                    android.R.drawable.list_selector_background
+                )
+            }
+            val avatar = TextView(this).apply {
+                layoutParams = android.widget.LinearLayout.LayoutParams(dp(52), dp(52))
+                gravity = android.view.Gravity.CENTER
+                textSize = 21f
+                setTypeface(null, Typeface.BOLD)
+            }
+            Avatar.bind(avatar, name, id)
+            row.addView(avatar)
+            val texts = android.widget.LinearLayout(this).apply {
+                orientation = android.widget.LinearLayout.VERTICAL
+                layoutParams = android.widget.LinearLayout.LayoutParams(
+                    0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+                ).apply { marginStart = dp(12) }
+            }
+            texts.addView(TextView(this).apply {
+                text = name
+                textSize = 17f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.ios_label))
+            })
+            texts.addView(TextView(this).apply {
+                text = "${Identity.format(id)} · ${lastHeardText(lastSeen)}" +
+                    if (contact != null) " · in contacts" else ""
+                textSize = 14f
+                setTextColor(
+                    ContextCompat.getColor(this@MainActivity, R.color.ios_secondary_label)
+                )
+            })
+            row.addView(texts)
+            row.setOnClickListener {
+                if (contact != null) {
+                    startActivity(
+                        Intent(this, ChatActivity::class.java)
+                            .putExtra(ChatActivity.EXTRA_CONTACT_ID, id)
+                            .putExtra(ChatActivity.EXTRA_CONTACT_NAME, name)
+                    )
+                } else {
+                    val input = EditText(this).apply {
+                        hint = "Name for ${Identity.format(id)}"
+                        setPadding(dp(20), dp(12), dp(20), dp(12))
+                    }
+                    AlertDialog.Builder(this)
+                        .setTitle("Add ${Identity.format(id)}")
+                        .setView(input)
+                        .setPositiveButton("Add") { _, _ ->
+                            Store.upsertContact(this, id, input.text.toString().trim())
+                            MeshEngine.sendProfile(id)
+                            refresh()
+                            Toast.makeText(this, "Contact added", Toast.LENGTH_SHORT).show()
+                        }
+                        .setNegativeButton("Cancel", null)
+                        .show()
+                }
+            }
+            container.addView(row)
+        }
+    }
+
+    private fun lastHeardText(timestamp: Long): String {
+        val diff = System.currentTimeMillis() - timestamp
+        return when {
+            diff < 60_000L -> "heard just now"
+            diff < 60 * 60_000L -> "heard ${diff / 60_000L} min ago"
+            diff < 24 * 60 * 60_000L -> "heard ${diff / 3_600_000L} hr ago"
+            else -> "heard ${diff / 86_400_000L} days ago"
+        }
+    }
+
+    // ---- Settings tab ----
+
+    private fun refreshSettings() {
+        val container = findViewById<android.widget.LinearLayout>(R.id.settingsContainer)
+        container.removeAllViews()
+        container.addView(largeTitle("Settings"))
+
+        container.addView(sectionLabel("MESSAGES"))
+        container.addView(switchRow(
+            "Notifications", Settings.notifications(this)
+        ) { Settings.setNotifications(this, it) })
+        container.addView(switchRow(
+            "Read receipts", Settings.readReceipts(this)
+        ) { Settings.setReadReceipts(this, it) })
+        container.addView(switchRow(
+            "Typing indicator", Settings.typingIndicator(this)
+        ) { Settings.setTypingIndicator(this, it) })
+
+        container.addView(sectionLabel("APPEARANCE"))
+        val appearanceNames = listOf("System", "Light", "Dark")
+        container.addView(actionRow(
+            "Appearance: ${appearanceNames[Settings.appearance(this)]}"
+        ) {
+            AlertDialog.Builder(this)
+                .setTitle("Appearance")
+                .setItems(appearanceNames.toTypedArray()) { _, which ->
+                    Settings.setAppearance(this, which)
+                    recreate()
+                }
+                .show()
+        })
+
+        container.addView(sectionLabel("ABOUT"))
+        val version = try {
+            packageManager.getPackageInfo(packageName, 0).versionName
+        } catch (e: Exception) {
+            "?"
+        }
+        container.addView(infoCard(
+            "Mesh Messenger $version\n\n" +
+                "Messages travel phone-to-phone over Bluetooth — no internet, " +
+                "no server, no sign-up. Your Mesh ID is your address.\n\n" +
+                "Honest limits: messages only reach as far as nearby Mesh " +
+                "phones can relay them; undelivered messages keep retrying " +
+                "for 24 hours. Profile photos stay on your phone. " +
+                "Encryption and group chats are planned for a later phase."
+        ))
+
+        container.addView(sectionLabel("DANGER ZONE"))
+        container.addView(actionRow("Clear all chats", danger = true) {
+            confirmAction("Delete all messages on this phone? Contacts stay.") {
+                Store.clearAllChats(this)
+                refresh()
+                Toast.makeText(this, "All chats cleared", Toast.LENGTH_SHORT).show()
+            }
+        })
+    }
+
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt()
+
+    private fun largeTitle(text: String): TextView = TextView(this).apply {
+        this.text = text
+        textSize = 34f
+        setTypeface(null, Typeface.BOLD)
+        setTextColor(ContextCompat.getColor(this@MainActivity, R.color.ios_label))
+        setPadding(dp(4), 0, 0, dp(8))
+    }
+
+    private fun secondaryText(text: String): TextView = TextView(this).apply {
+        this.text = text
+        textSize = 14f
+        setTextColor(ContextCompat.getColor(this@MainActivity, R.color.ios_secondary_label))
+        setPadding(dp(20), dp(4), dp(20), dp(12))
+    }
+
+    private fun sectionLabel(text: String): TextView = TextView(this).apply {
+        this.text = text
+        textSize = 13f
+        setTextColor(ContextCompat.getColor(this@MainActivity, R.color.ios_secondary_label))
+        setPadding(dp(16), dp(24), 0, dp(7))
+    }
+
+    private fun switchRow(
+        label: String,
+        initial: Boolean,
+        onChange: (Boolean) -> Unit
+    ): View {
+        val row = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setBackgroundResource(R.drawable.bg_group_card)
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+            layoutParams = android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+        }
+        row.addView(TextView(this).apply {
+            text = label
+            textSize = 17f
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.ios_label))
+            layoutParams = android.widget.LinearLayout.LayoutParams(
+                0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+            )
+        })
+        row.addView(Switch(this).apply {
+            isChecked = initial
+            setOnCheckedChangeListener { _, checked -> onChange(checked) }
+        })
+        return row
+    }
+
+    private fun actionRow(
+        label: String,
+        danger: Boolean = false,
+        onClick: () -> Unit
+    ): View = TextView(this).apply {
+        text = label
+        textSize = 17f
+        setTextColor(
+            ContextCompat.getColor(
+                this@MainActivity,
+                if (danger) R.color.ios_red else R.color.ios_blue
+            )
+        )
+        setBackgroundResource(R.drawable.bg_group_card)
+        setPadding(dp(16), dp(14), dp(16), dp(14))
+        isClickable = true
+        isFocusable = true
+        layoutParams = android.widget.LinearLayout.LayoutParams(
+            android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(8) }
+        setOnClickListener { onClick() }
+    }
+
+    private fun infoCard(text: String): View = TextView(this).apply {
+        this.text = text
+        textSize = 15f
+        setTextColor(ContextCompat.getColor(this@MainActivity, R.color.ios_label))
+        setBackgroundResource(R.drawable.bg_group_card)
+        setPadding(dp(16), dp(14), dp(16), dp(14))
     }
 
     // ---- Profile tab ----
@@ -206,6 +559,9 @@ class MainActivity : AppCompatActivity() {
             }
             startActivity(Intent.createChooser(share, "Share my ID"))
         }
+        findViewById<View>(R.id.tabPhotoRow).setOnClickListener {
+            photoLauncher.launch("image/*")
+        }
         findViewById<Button>(R.id.tabSaveButton).setOnClickListener {
             val name = findViewById<EditText>(R.id.tabNameInput).text.toString().trim()
             if (name.isEmpty()) {
@@ -213,6 +569,11 @@ class MainActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
             Identity.setMyName(this, name)
+            Identity.setMyAbout(
+                this,
+                findViewById<EditText>(R.id.tabAboutInput).text.toString()
+            )
+            MeshEngine.broadcastProfileToContacts()
             refreshProfileTab()
             Toast.makeText(this, "Profile saved", Toast.LENGTH_SHORT).show()
         }
@@ -232,6 +593,45 @@ class MainActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.tabStatusText).text = MeshEngine.statusText
         val nameInput = findViewById<EditText>(R.id.tabNameInput)
         if (!nameInput.hasFocus()) nameInput.setText(name)
+        val aboutInput = findViewById<EditText>(R.id.tabAboutInput)
+        if (!aboutInput.hasFocus()) aboutInput.setText(Identity.myAbout(this))
+        // Profile photo (local only) replaces the initial when present.
+        val photoFile = File(filesDir, "profile_photo.jpg")
+        val avatarView = findViewById<TextView>(R.id.tabProfileAvatar)
+        if (photoFile.exists()) {
+            val bitmap = BitmapFactory.decodeFile(photoFile.absolutePath)
+            if (bitmap != null) {
+                avatarView.text = ""
+                avatarView.background = android.graphics.drawable.BitmapDrawable(
+                    resources, bitmap
+                )
+            }
+        }
+    }
+
+    private fun saveProfilePhoto(uri: Uri) {
+        try {
+            val input = contentResolver.openInputStream(uri) ?: return
+            val original = BitmapFactory.decodeStream(input)
+            input.close()
+            if (original == null) return
+            val size = minOf(original.width, original.height)
+            val cropped = android.graphics.Bitmap.createBitmap(
+                original,
+                (original.width - size) / 2,
+                (original.height - size) / 2,
+                size, size
+            )
+            val scaled = android.graphics.Bitmap.createScaledBitmap(cropped, 256, 256, true)
+            File(filesDir, "profile_photo.jpg").outputStream().use { out ->
+                scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, out)
+            }
+            refreshProfileTab()
+            Toast.makeText(this, "Profile photo saved on this phone", Toast.LENGTH_SHORT)
+                .show()
+        } catch (e: Exception) {
+            Toast.makeText(this, "Could not load that photo", Toast.LENGTH_SHORT).show()
+        }
     }
 
     // ---- Add contact (iOS sheet-style dialog) ----
@@ -302,11 +702,13 @@ class MainActivity : AppCompatActivity() {
     private data class ChatRow(
         val contact: Contact,
         val lastMessage: ChatMessage?,
-        val unread: Int
+        val unread: Int,
+        val searchSnippet: String? = null
     )
 
     private class ContactsAdapter(
-        private val onClick: (Contact) -> Unit
+        private val onClick: (Contact) -> Unit,
+        private val onLongPress: (Contact) -> Unit
     ) : RecyclerView.Adapter<ContactsAdapter.Holder>() {
 
         private var rows: List<ChatRow> = emptyList()
@@ -330,17 +732,36 @@ class MainActivity : AppCompatActivity() {
         override fun onBindViewHolder(holder: Holder, position: Int) {
             val row = rows[position]
             val contact = row.contact
-            Avatar.bind(holder.avatar, contact.name, contact.id)
-            holder.name.text = contact.name
+            Avatar.bind(holder.avatar, contact.displayName(), contact.id)
+            holder.name.text = (if (contact.pinned) "📌 " else "") +
+                contact.displayName() +
+                if (contact.muted) " 🔕" else ""
 
             val last = row.lastMessage
-            if (last == null) {
-                holder.preview.text = Identity.format(contact.id)
-                holder.time.text = ""
-            } else {
-                holder.preview.text =
-                    if (last.outgoing) "You: ${last.text}" else last.text
-                holder.time.text = formatListTime(last.timestamp)
+            when {
+                row.searchSnippet != null -> {
+                    holder.preview.text = row.searchSnippet
+                    holder.time.text = last?.let { formatListTime(it.timestamp) } ?: ""
+                }
+                contact.blocked -> {
+                    holder.preview.text = "Blocked"
+                    holder.time.text = ""
+                }
+                last == null -> {
+                    holder.preview.text = contact.about.ifBlank {
+                        Identity.format(contact.id)
+                    }
+                    holder.time.text = ""
+                }
+                last.deleted -> {
+                    holder.preview.text = "This message was deleted"
+                    holder.time.text = formatListTime(last.timestamp)
+                }
+                else -> {
+                    holder.preview.text =
+                        if (last.outgoing) "You: ${last.text}" else last.text
+                    holder.time.text = formatListTime(last.timestamp)
+                }
             }
 
             // iOS unread style: blue dot + darker preview text.
@@ -356,6 +777,10 @@ class MainActivity : AppCompatActivity() {
             holder.name.setTypeface(null, Typeface.BOLD)
 
             holder.itemView.setOnClickListener { onClick(contact) }
+            holder.itemView.setOnLongClickListener {
+                onLongPress(contact)
+                true
+            }
         }
 
         private fun formatListTime(timestamp: Long): String {

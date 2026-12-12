@@ -41,4 +41,8 @@
     <string name="status_label">MESH STATUS</string>
     <string name="id_never_changes">This ID never changes. It is how people reach you.</string>
     <string name="continue_label">Continue</string>
+    <string name="tab_nearby">Nearby</string>
+    <string name="tab_settings">Settings</string>
+    <string name="about_label">ABOUT</string>
+    <string name="about_hint">About (shared with contacts)</string>
 </resources>

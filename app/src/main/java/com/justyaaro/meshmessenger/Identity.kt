@@ -22,6 +22,7 @@ object Identity {
     private const val KEY_ID = "my_id"
     private const val KEY_NAME = "my_name"
     private const val KEY_WELCOME_SEEN = "welcome_seen"
+    private const val KEY_ABOUT = "my_about"
 
     /** True if an ID was already generated on an earlier launch (does not create one). */
     fun hasId(context: Context): Boolean =
@@ -57,6 +58,15 @@ object Identity {
     fun setMyName(context: Context, name: String) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().putString(KEY_NAME, name.trim()).apply()
+    }
+
+    fun myAbout(context: Context): String =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_ABOUT, "") ?: ""
+
+    fun setMyAbout(context: Context, about: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY_ABOUT, about.trim().take(140)).apply()
     }
 
     /** "K7X29QPD" -> "K7X2-9QPD" for display. */

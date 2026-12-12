@@ -48,7 +48,9 @@ object MeshEngine {
     private const val COMPANY_ID = 0xFFFF
     private const val ROTATE_MS = 700L          // airtime per fragment
     private const val BROADCAST_MS = 30_000L    // how long a packet stays in rotation
-    private const val SEEN_TTL_MS = 10 * 60_000L
+    // Short enough that store-and-forward retries (every ~2 min, same packet
+    // id) are reprocessed and re-acked, long enough to stop relay loops.
+    private const val SEEN_TTL_MS = 90_000L
     private const val REASSEMBLY_TTL_MS = 5 * 60_000L
     private const val LEGACY_PAYLOAD = 8        // 24-byte adv data - 16-byte header
     private const val MAX_EXTENDED_PAYLOAD = 120
@@ -86,6 +88,18 @@ object MeshEngine {
     }
     private val partials = HashMap<String, Partial>()
 
+    /** Contact whose chat is currently open (read receipts, no notification). */
+    @Volatile var openChatId: String? = null
+
+    /** senderId -> typing-until time, from real typing packets only. */
+    private val typingUntil = HashMap<String, Long>()
+
+    fun isTyping(contactId: String): Boolean =
+        (typingUntil[contactId] ?: 0L) > System.currentTimeMillis()
+
+    private val lastRetryAt = HashMap<String, Long>()
+    private var retryScheduled = false
+
     // ------------------------------------------------------------------ setup
 
     fun start(context: Context) {
@@ -106,6 +120,7 @@ object MeshEngine {
                 extendedSupported = bt.isLeExtendedAdvertisingSupported
                 extendedMaxData = if (extendedSupported) bt.leMaximumAdvertisingDataLength else 0
                 startScanning()
+                scheduleRetries()
                 if (scanning) {
                     setStatus("Mesh active — listening for nearby Mesh Messenger phones.")
                 }
@@ -155,8 +170,16 @@ object MeshEngine {
      * Queues [text] for broadcast to [recipientId]. Returns false if the
      * text is too long to fragment on this phone.
      */
-    fun sendText(recipientId: String, text: String): Boolean {
-        val packets = Packet.fragment(myId, recipientId, text, maxPayload()) ?: return false
+    fun sendText(recipientId: String, text: String): Boolean =
+        sendPayload(recipientId, text, null)
+
+    /**
+     * Queues a wire payload for broadcast. [fixedPacketId] keeps the packet
+     * id stable across retries so receivers dedupe instead of duplicating.
+     */
+    fun sendPayload(recipientId: String, payload: String, fixedPacketId: Int?): Boolean {
+        val packets = Packet.fragment(myId, recipientId, payload, maxPayload(), fixedPacketId)
+            ?: return false
         val expiresAt = System.currentTimeMillis() + BROADCAST_MS
         synchronized(lock) {
             // Mark our own chunks as seen so relays of them coming back
@@ -168,6 +191,73 @@ object MeshEngine {
         }
         ensureRotating()
         return true
+    }
+
+    fun sendAck(toId: String, uid: String) {
+        sendPayload(toId, Wire.ack(uid), null)
+    }
+
+    fun sendReadReceipt(toId: String, uid: String) {
+        val context = appContext ?: return
+        if (!Settings.readReceipts(context)) return
+        sendPayload(toId, Wire.read(uid), null)
+    }
+
+    fun sendTyping(toId: String) {
+        val context = appContext ?: return
+        if (!Settings.typingIndicator(context)) return
+        sendPayload(toId, Wire.typing(), null)
+    }
+
+    fun sendProfile(toId: String) {
+        val context = appContext ?: return
+        sendPayload(
+            toId,
+            Wire.profile(Identity.myName(context), Identity.myAbout(context)),
+            null
+        )
+    }
+
+    fun broadcastProfileToContacts() {
+        val context = appContext ?: return
+        for (contact in Store.contacts(context)) {
+            if (!contact.blocked) sendProfile(contact.id)
+        }
+    }
+
+    /**
+     * Store-and-forward: outgoing messages without a delivery ack are
+     * re-broadcast every couple of minutes for up to 24 hours, surviving
+     * restarts because the payload is persisted with the message.
+     */
+    private fun scheduleRetries() {
+        if (retryScheduled) return
+        retryScheduled = true
+        val runnable = object : Runnable {
+            override fun run() {
+                retryPending()
+                handler.postDelayed(this, 120_000L)
+            }
+        }
+        handler.postDelayed(runnable, 20_000L)
+    }
+
+    private fun retryPending() {
+        val context = appContext ?: return
+        val now = System.currentTimeMillis()
+        for ((contactId, message) in Store.pendingOutgoing(context)) {
+            val last = lastRetryAt[message.uid] ?: 0L
+            if (now - last < 110_000L) continue
+            lastRetryAt[message.uid] = now
+            val packetId = message.uid.substringAfterLast(':').toIntOrNull()
+            if (sendPayload(contactId, message.payload, packetId)) {
+                if (message.status == MsgStatus.WAITING) {
+                    Store.updateMessage(context, contactId, message.uid) {
+                        it.copy(status = MsgStatus.SENT)
+                    }
+                }
+            }
+        }
     }
 
     private fun enqueueRelay(packet: Packet) {
@@ -340,6 +430,7 @@ object MeshEngine {
 
     private fun handlePacket(packet: Packet) {
         if (packet.senderId == myId) return // our own packet coming back around
+        appContext?.let { Store.markHeard(it, packet.senderId) }
         synchronized(lock) {
             val key = seenKey(packet)
             if (seen.containsKey(key)) return // already handled; dedupe stops loops
@@ -389,21 +480,121 @@ object MeshEngine {
                 partials.remove(key)
             }
         }
-        val text = completeText ?: return
-        Store.ensureContact(context, packet.senderId)
-        Store.addMessage(
+        val payload = completeText ?: return
+        handlePayload(context, packet.senderId, packet.messageId, payload)
+    }
+
+    private fun handlePayload(
+        context: Context,
+        senderId: String,
+        packetMessageId: Int,
+        payload: String
+    ) {
+        val contact = Store.contact(context, senderId)
+        if (contact?.blocked == true) return // blocked: silently drop, no ack
+        val parsed = Wire.parse(payload)
+        if (parsed == null) {
+            // Legacy plain-text message from an older version.
+            receiveTextMessage(
+                context, senderId,
+                uid = "$senderId:$packetMessageId",
+                text = payload, replyToUid = "", replyToText = ""
+            )
+            return
+        }
+        val f = parsed.fields
+        when (parsed.type) {
+            Wire.TYPE_MESSAGE -> {
+                if (f.size < 4) return
+                receiveTextMessage(context, senderId, f[0], f[3], f[1], f[2])
+            }
+            Wire.TYPE_ACK -> {
+                if (f.isEmpty()) return
+                Store.updateMessage(context, senderId, f[0]) {
+                    if (it.status < MsgStatus.DELIVERED) it.copy(status = MsgStatus.DELIVERED)
+                    else it
+                }
+                notifyListeners()
+            }
+            Wire.TYPE_READ -> {
+                if (f.isEmpty()) return
+                Store.markStatusUpTo(context, senderId, f[0], MsgStatus.READ)
+                notifyListeners()
+            }
+            Wire.TYPE_EDIT -> {
+                if (f.size < 2) return
+                Store.updateMessage(context, senderId, f[0]) {
+                    if (it.deleted) it else it.copy(text = f[1], edited = true)
+                }
+                notifyListeners()
+            }
+            Wire.TYPE_DELETE -> {
+                if (f.isEmpty()) return
+                Store.updateMessage(context, senderId, f[0]) {
+                    it.copy(text = "", deleted = true, reactionMine = "", reactionTheirs = "")
+                }
+                notifyListeners()
+            }
+            Wire.TYPE_REACTION -> {
+                if (f.size < 2) return
+                Store.updateMessage(context, senderId, f[0]) {
+                    it.copy(reactionTheirs = f[1])
+                }
+                notifyListeners()
+            }
+            Wire.TYPE_TYPING -> {
+                typingUntil[senderId] = System.currentTimeMillis() + 6_000L
+                notifyListeners()
+            }
+            Wire.TYPE_PROFILE -> {
+                if (f.size < 2) return
+                Store.applyProfile(context, senderId, f[0], f[1])
+                notifyListeners()
+            }
+            else -> { /* unknown type from a newer version: ignore */ }
+        }
+    }
+
+    private fun receiveTextMessage(
+        context: Context,
+        senderId: String,
+        uid: String,
+        text: String,
+        replyToUid: String,
+        replyToText: String
+    ) {
+        val isNewContact = Store.contact(context, senderId) == null
+        Store.ensureContact(context, senderId)
+        val added = Store.addMessage(
             context,
-            packet.senderId,
-            ChatMessage(text, System.currentTimeMillis(), outgoing = false)
+            senderId,
+            ChatMessage(
+                uid = uid,
+                text = text,
+                timestamp = System.currentTimeMillis(),
+                outgoing = false,
+                replyToUid = replyToUid,
+                replyToText = replyToText
+            )
         )
-        Store.incrementUnread(context, packet.senderId)
-        notifyIncoming(context, packet.senderId, text)
+        // Always ack (even duplicates from retries) so the sender can stop.
+        sendAck(senderId, uid)
+        if (isNewContact) sendProfile(senderId)
+        if (!added) return
+        if (openChatId == senderId) {
+            sendReadReceipt(senderId, uid)
+        } else {
+            Store.incrementUnread(context, senderId)
+            notifyIncoming(context, senderId, text)
+        }
         notifyListeners()
     }
 
     // ------------------------------------------------------------------- misc
 
     private fun notifyIncoming(context: Context, senderId: String, text: String) {
+        if (!Settings.notifications(context)) return
+        if (Store.contact(context, senderId)?.muted == true) return
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
@@ -415,8 +606,9 @@ object MeshEngine {
         manager.createNotificationChannel(
             NotificationChannel("messages", "Messages", NotificationManager.IMPORTANCE_HIGH)
         )
-        val senderName = Store.contacts(context)
-            .firstOrNull { it.id == senderId }?.name ?: Identity.format(senderId)
+        val senderName = Store.contact(context, senderId)?.displayName()
+            ?: Identity.format(senderId)
+        val unread = Store.unreadCount(context, senderId)
         val intent = Intent(context, ChatActivity::class.java).apply {
             putExtra(ChatActivity.EXTRA_CONTACT_ID, senderId)
             putExtra(ChatActivity.EXTRA_CONTACT_NAME, senderName)
@@ -434,8 +626,18 @@ object MeshEngine {
             .setContentText(text)
             .setContentIntent(pending)
             .setAutoCancel(true)
+            .setGroup("mesh_messages")
+            .setNumber(unread)
             .build()
         manager.notify(senderId.hashCode(), notification)
+        val summary = NotificationCompat.Builder(context, "messages")
+            .setSmallIcon(android.R.drawable.stat_notify_chat)
+            .setContentTitle("Mesh Messenger")
+            .setGroup("mesh_messages")
+            .setGroupSummary(true)
+            .setAutoCancel(true)
+            .build()
+        manager.notify(2, summary)
     }
 
     private fun setStatus(text: String) {
