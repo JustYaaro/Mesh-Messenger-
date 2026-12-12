@@ -1,6 +1,7 @@
 package com.justyaaro.meshmessenger
 
 import android.graphics.Color
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.widget.TextView
@@ -51,7 +52,7 @@ object Avatar {
             GradientDrawable.Orientation.TOP_BOTTOM,
             intArrayOf(0x4DFFFFFF, 0x00FFFFFF)
         ).apply { shape = GradientDrawable.OVAL }
-        view.background = LayerDrawable(arrayOf(base, sheen))
+        view.background = LayerDrawable(arrayOf<Drawable>(base, sheen))
         view.elevation = 3f * density
     }
 }
