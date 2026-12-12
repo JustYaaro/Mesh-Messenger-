@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- iOS system palette (dark) -->
+    <!-- iOS 26 Liquid Glass palette (dark) -->
     <color name="ios_blue">#0A84FF</color>
     <color name="ios_blue_pressed">#0062CC</color>
     <color name="ios_green">#30D158</color>
@@ -8,18 +8,29 @@
     <color name="ios_orange">#FF9F0A</color>
     <color name="ios_purple">#BF5AF2</color>
     <color name="ios_teal">#64D2FF</color>
-    <color name="ios_bg">#000000</color>
-    <color name="ios_grouped_bg">#000000</color>
-    <color name="ios_card">#1C1C1E</color>
+    <color name="ios_bg">#05070F</color>
+    <color name="ios_grouped_bg">#05070F</color>
+    <color name="ios_card">#8C28282E</color>
     <color name="ios_label">#FFFFFF</color>
-    <color name="ios_secondary_label">#98989F</color>
-    <color name="ios_tertiary_label">#48484A</color>
-    <color name="ios_separator">#38383A</color>
-    <color name="ios_fill">#26262A</color>
-    <color name="ios_search_bg">#1C1C1E</color>
-    <color name="ios_nav_bg">#F21C1C1E</color>
+    <color name="ios_secondary_label">#B9B9C0</color>
+    <color name="ios_tertiary_label">#8E8E93</color>
+    <color name="ios_separator">#33FFFFFF</color>
+    <color name="ios_fill">#33767880</color>
+    <color name="ios_search_bg">#5928282E</color>
+    <color name="ios_nav_bg">#6610141F</color>
     <color name="ios_bubble_out">#0A84FF</color>
-    <color name="ios_bubble_in">#26262A</color>
+    <color name="ios_bubble_in">#8C33333B</color>
     <color name="ios_bubble_in_text">#FFFFFF</color>
     <color name="ic_launcher_background">#0A84FF</color>
+    <!-- Liquid Glass materials -->
+    <color name="glass_fill">#8C28282E</color>
+    <color name="glass_fill_strong">#B82E2E36</color>
+    <color name="glass_fill_soft">#5928282E</color>
+    <color name="glass_stroke">#47FFFFFF</color>
+    <color name="glass_sheen">#33FFFFFF</color>
+    <color name="glass_shadow_edge">#33000000</color>
+    <color name="bubble_in_fill">#A63A3A44</color>
+    <color name="bubble_in_stroke">#47FFFFFF</color>
+    <color name="quote_fill">#2E64D2FF</color>
+    <color name="quote_stroke">#33FFFFFF</color>
 </resources>

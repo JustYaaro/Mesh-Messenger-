@@ -89,6 +89,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         setContentView(R.layout.activity_main)
+        Glass.applyAurora(this)
 
         statusText = findViewById(R.id.statusText)
         permissionButton = findViewById(R.id.permissionButton)
@@ -101,6 +102,9 @@ class MainActivity : AppCompatActivity() {
         settingsPane = findViewById(R.id.settingsPane)
 
         permissionButton.setOnClickListener { requestNeededPermissions() }
+        Glass.pressable(permissionButton)
+        Glass.pressable(findViewById(R.id.addContactButton), 0.9f)
+        Glass.pressable(findViewById(R.id.archivedToggle), 0.98f)
         findViewById<ImageButton>(R.id.addContactButton).setOnClickListener {
             showComposeMenu()
         }
@@ -182,6 +186,7 @@ class MainActivity : AppCompatActivity() {
             R.id.tabChatsLabel, R.id.tabProfileLabel,
             R.id.tabNearbyLabel, R.id.tabSettingsLabel
         )
+        slideTabCapsule(tab)
         icons.forEachIndexed { i, id ->
             findViewById<ImageView>(id).setColorFilter(if (i == tab) blue else gray)
         }
@@ -192,6 +197,28 @@ class MainActivity : AppCompatActivity() {
             1 -> refreshProfileTab()
             2 -> refreshNearby()
             3 -> refreshSettings()
+        }
+    }
+
+    /** Slides the glass capsule behind the selected tab (Liquid Glass). */
+    private fun slideTabCapsule(tab: Int) {
+        val bar = findViewById<View>(R.id.tabBar)
+        val capsule = findViewById<View>(R.id.tabCapsule)
+        bar.post {
+            val segment = (bar.width - dp(12)) / 4f
+            if (segment <= 0f) return@post
+            val params = capsule.layoutParams
+            params.width = (segment - dp(4)).toInt()
+            capsule.layoutParams = params
+            val target = dp(6) + tab * segment + dp(2)
+            if (capsule.translationX == 0f && tab != 0) {
+                capsule.translationX = target
+            } else {
+                capsule.animate().translationX(target).setDuration(380)
+                    .setInterpolator(
+                        android.view.animation.OvershootInterpolator(1.4f)
+                    ).start()
+            }
         }
     }
 
@@ -474,6 +501,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshNearby() {
         val container = findViewById<android.widget.LinearLayout>(R.id.nearbyContainer)
+        container.setPadding(dp(16), dp(12), dp(16), dp(28))
         container.removeAllViews()
         container.addView(largeTitle("Nearby"))
         container.addView(secondaryText(
@@ -496,13 +524,17 @@ class MainActivity : AppCompatActivity() {
             val row = android.widget.LinearLayout(this).apply {
                 orientation = android.widget.LinearLayout.HORIZONTAL
                 gravity = android.view.Gravity.CENTER_VERTICAL
-                setPadding(dp(20), dp(10), dp(20), dp(10))
+                setPadding(dp(14), dp(11), dp(16), dp(11))
                 isClickable = true
                 isFocusable = true
-                setBackgroundResource(
-                    android.R.drawable.list_selector_background
-                )
+                setBackgroundResource(R.drawable.bg_glass_row)
+                elevation = dp(4).toFloat()
+                layoutParams = android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(10) }
             }
+            Glass.pressable(row, 0.98f)
             val avatar = TextView(this).apply {
                 layoutParams = android.widget.LinearLayout.LayoutParams(dp(52), dp(52))
                 gravity = android.view.Gravity.CENTER
@@ -660,12 +692,13 @@ class MainActivity : AppCompatActivity() {
         this.text = text
         textSize = 14f
         setTextColor(ContextCompat.getColor(this@MainActivity, R.color.ios_secondary_label))
-        setPadding(dp(20), dp(4), dp(20), dp(12))
+        setPadding(dp(4), dp(4), dp(4), dp(12))
     }
 
     private fun sectionLabel(text: String): TextView = TextView(this).apply {
         this.text = text
         textSize = 13f
+        letterSpacing = 0.06f
         setTextColor(ContextCompat.getColor(this@MainActivity, R.color.ios_secondary_label))
         setPadding(dp(16), dp(24), 0, dp(7))
     }
@@ -679,6 +712,7 @@ class MainActivity : AppCompatActivity() {
             orientation = android.widget.LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.CENTER_VERTICAL
             setBackgroundResource(R.drawable.bg_group_card)
+            elevation = dp(4).toFloat()
             setPadding(dp(16), dp(10), dp(16), dp(10))
             layoutParams = android.widget.LinearLayout.LayoutParams(
                 android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
@@ -695,6 +729,21 @@ class MainActivity : AppCompatActivity() {
         })
         row.addView(Switch(this).apply {
             isChecked = initial
+            // iOS green switch.
+            val states = arrayOf(
+                intArrayOf(android.R.attr.state_checked),
+                intArrayOf()
+            )
+            thumbTintList = android.content.res.ColorStateList(
+                states, intArrayOf(Color.WHITE, Color.WHITE)
+            )
+            trackTintList = android.content.res.ColorStateList(
+                states,
+                intArrayOf(
+                    ContextCompat.getColor(this@MainActivity, R.color.ios_green),
+                    Color.parseColor("#8E8E93")
+                )
+            )
             setOnCheckedChangeListener { _, checked -> onChange(checked) }
         })
         return row
@@ -714,6 +763,7 @@ class MainActivity : AppCompatActivity() {
             )
         )
         setBackgroundResource(R.drawable.bg_group_card)
+        elevation = dp(4).toFloat()
         setPadding(dp(16), dp(14), dp(16), dp(14))
         isClickable = true
         isFocusable = true
@@ -721,6 +771,7 @@ class MainActivity : AppCompatActivity() {
             android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
             android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { bottomMargin = dp(8) }
+        Glass.pressable(this, 0.98f)
         setOnClickListener { onClick() }
     }
 
@@ -729,6 +780,7 @@ class MainActivity : AppCompatActivity() {
         textSize = 15f
         setTextColor(ContextCompat.getColor(this@MainActivity, R.color.ios_label))
         setBackgroundResource(R.drawable.bg_group_card)
+        elevation = dp(4).toFloat()
         setPadding(dp(16), dp(14), dp(16), dp(14))
     }
 
@@ -791,9 +843,12 @@ class MainActivity : AppCompatActivity() {
                     )
                 }
             }
+            Glass.pressable(qrRow, 0.98f)
+            Glass.pressable(scanRow, 0.98f)
             card.addView(qrRow)
             card.addView(scanRow)
         }
+        Glass.pressable(findViewById(R.id.tabSaveButton), 0.97f)
         findViewById<Button>(R.id.tabSaveButton).setOnClickListener {
             val name = findViewById<EditText>(R.id.tabNameInput).text.toString().trim()
             if (name.isEmpty()) {
@@ -834,9 +889,46 @@ class MainActivity : AppCompatActivity() {
             val bitmap = BitmapFactory.decodeFile(photoFile.absolutePath)
             if (bitmap != null) {
                 avatarView.text = ""
-                avatarView.background = android.graphics.drawable.BitmapDrawable(
-                    resources, bitmap
+                val size = minOf(bitmap.width, bitmap.height)
+                val circle = android.graphics.Bitmap.createBitmap(
+                    size, size, android.graphics.Bitmap.Config.ARGB_8888
                 )
+                val canvas = android.graphics.Canvas(circle)
+                val paint = android.graphics.Paint(
+                    android.graphics.Paint.ANTI_ALIAS_FLAG
+                )
+                val path = android.graphics.Path().apply {
+                    addCircle(
+                        size / 2f, size / 2f, size / 2f,
+                        android.graphics.Path.Direction.CW
+                    )
+                }
+                canvas.clipPath(path)
+                canvas.drawBitmap(
+                    bitmap,
+                    (size - bitmap.width) / 2f,
+                    (size - bitmap.height) / 2f,
+                    paint
+                )
+                val ring = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setColor(android.graphics.Color.TRANSPARENT)
+                    setStroke(
+                        (1.2f * resources.displayMetrics.density).toInt()
+                            .coerceAtLeast(1),
+                        0x59FFFFFF
+                    )
+                }
+                avatarView.background =
+                    android.graphics.drawable.LayerDrawable(
+                        arrayOf(
+                            android.graphics.drawable.BitmapDrawable(
+                                resources, circle
+                            ),
+                            ring
+                        )
+                    )
+                avatarView.elevation = 3f * resources.displayMetrics.density
             }
         }
     }
@@ -873,6 +965,8 @@ class MainActivity : AppCompatActivity() {
         val idInput = view.findViewById<EditText>(R.id.dialogIdInput)
         val nameInput = view.findViewById<EditText>(R.id.dialogNameInput)
         val dialog = AlertDialog.Builder(this).setView(view).create()
+        Glass.pressable(view.findViewById(R.id.dialogCancel), 0.96f)
+        Glass.pressable(view.findViewById(R.id.dialogAdd), 0.96f)
         view.findViewById<View>(R.id.dialogCancel).setOnClickListener { dialog.dismiss() }
         view.findViewById<View>(R.id.dialogAdd).setOnClickListener {
             if (addContact(idInput.text.toString(), nameInput.text.toString())) {
@@ -1030,6 +1124,7 @@ class MainActivity : AppCompatActivity() {
             )
             holder.name.setTypeface(null, Typeface.BOLD)
 
+            Glass.pressable(holder.itemView, 0.98f)
             holder.itemView.setOnClickListener { onClick(row) }
             holder.itemView.setOnLongClickListener {
                 onLongPress(row)

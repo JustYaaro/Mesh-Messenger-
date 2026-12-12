@@ -9,7 +9,17 @@ can travel.
 The app does not even declare the `INTERNET` permission: it cannot use the
 internet if it wanted to.
 
-## App flow (v2.0 — iOS-style UI)
+## Design (v5.0 — Liquid Glass)
+
+The whole UI uses an iOS 26-style Liquid Glass system: translucent glass
+cards, bubbles and sheets with a specular rim over an ambient aurora
+gradient, a floating glass tab bar with a sliding capsule, glossy
+gradient bubbles, and springy press/entrance motion. On Android 12+
+(API 31) glass sheets get a real backdrop blur; on older versions the
+same translucent material sits over the dimmed backdrop. Visual only —
+IDs, contacts, messages, keys and the wire protocol are untouched.
+
+## App flow (iOS-style UI)
 
 First launch shows an iOS-style welcome page, then profile setup: pick a
 display name and see your Mesh ID (copy/share it from there). After that

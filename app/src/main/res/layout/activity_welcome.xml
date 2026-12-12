@@ -2,7 +2,7 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/ios_bg"
+    android:background="@android:color/transparent"
     android:gravity="center_horizontal"
     android:orientation="vertical"
     android:paddingStart="30dp"
@@ -20,7 +20,7 @@
         android:layout_height="106dp"
         android:background="@drawable/bg_logo_squircle"
         android:contentDescription="@string/app_name"
-        android:elevation="10dp"
+        android:elevation="16dp"
         android:padding="20dp"
         android:src="@drawable/ic_launcher_foreground" />
 
@@ -54,8 +54,11 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="26dp"
+            android:background="@drawable/bg_group_card"
+            android:elevation="5dp"
             android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:orientation="horizontal"
+            android:padding="16dp">
 
             <ImageView
                 android:layout_width="42dp"
@@ -95,8 +98,11 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="22dp"
+            android:background="@drawable/bg_group_card"
+            android:elevation="5dp"
             android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:orientation="horizontal"
+            android:padding="16dp">
 
             <ImageView
                 android:layout_width="42dp"
@@ -136,8 +142,11 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="22dp"
+            android:background="@drawable/bg_group_card"
+            android:elevation="5dp"
             android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:orientation="horizontal"
+            android:padding="16dp">
 
             <ImageView
                 android:layout_width="42dp"
@@ -182,7 +191,8 @@
     <Button
         android:id="@+id/getStartedButton"
         android:layout_width="match_parent"
-        android:layout_height="52dp"
+        android:layout_height="56dp"
+        android:elevation="10dp"
         android:background="@drawable/bg_primary_button"
         android:stateListAnimator="@null"
         android:text="@string/get_started"

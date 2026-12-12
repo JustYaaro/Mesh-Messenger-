@@ -56,6 +56,7 @@ class ChatActivity : AppCompatActivity() {
         Settings.applyAppearance(this)
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_chat)
+        Glass.applyAurora(this, subtle = true)
 
         groupId = intent.getStringExtra(EXTRA_GROUP_ID)
         contactId = intent.getStringExtra(EXTRA_CONTACT_ID)
@@ -65,6 +66,8 @@ class ChatActivity : AppCompatActivity() {
                 return
             }
         findViewById<View>(R.id.chatHeaderCenter).setOnClickListener { showInfo() }
+        Glass.pressable(findViewById(R.id.chatHeaderCenter), 0.96f)
+        Glass.pressable(findViewById(R.id.backButton), 0.94f)
         subtitle = findViewById(R.id.chatSubtitle)
         findViewById<View>(R.id.backButton).setOnClickListener { finish() }
 
@@ -75,6 +78,7 @@ class ChatActivity : AppCompatActivity() {
 
         messageInput = findViewById(R.id.messageInput)
         sendButton = findViewById(R.id.sendButton)
+        Glass.pressable(sendButton, 0.88f)
         sendButton.setOnClickListener { send() }
         updateSendButton()
         messageInput.addTextChangedListener(object : TextWatcher {
@@ -475,7 +479,7 @@ class ChatActivity : AppCompatActivity() {
         val reactions = listOf("❤️", "😂", "😮", "😢", "👍", "👎")
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(24, 16, 24, 8)
+            setPadding(36, 36, 36, 12)
         }
         val reactionRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -510,11 +514,21 @@ class ChatActivity : AppCompatActivity() {
             }
             .create()
 
+        val density = resources.displayMetrics.density
         for (emoji in reactions) {
             val button = TextView(this).apply {
                 text = emoji
-                textSize = 28f
-                setPadding(18, 10, 18, 10)
+                textSize = 26f
+                gravity = Gravity.CENTER
+                setBackgroundResource(R.drawable.bg_glass_circle)
+                elevation = 4f * density
+                layoutParams = LinearLayout.LayoutParams(
+                    (54 * density).toInt(), (54 * density).toInt()
+                ).apply {
+                    marginStart = (4 * density).toInt()
+                    marginEnd = (4 * density).toInt()
+                }
+                Glass.pressable(this, 0.88f)
                 setOnClickListener {
                     toggleReaction(message, emoji)
                     dialog.dismiss()
@@ -621,6 +635,7 @@ class ChatActivity : AppCompatActivity() {
     ) : RecyclerView.Adapter<MessagesAdapter.Holder>() {
 
         private var messages: List<ChatMessage> = emptyList()
+        private val seenUids = HashSet<String>()
         private val timeFormat = SimpleDateFormat("h:mm a", Locale.getDefault())
         private val dayTimeFormat = SimpleDateFormat("EEE h:mm a", Locale.getDefault())
         private val dateTimeFormat = SimpleDateFormat("MMM d, h:mm a", Locale.getDefault())
@@ -744,9 +759,19 @@ class ChatActivity : AppCompatActivity() {
                 holder.status.visibility = View.GONE
             }
 
+            Glass.pressable(holder.text, 0.97f)
             holder.text.setOnLongClickListener {
                 onLongPress(message)
                 true
+            }
+            // Newest bubble rises in; already-seen ones stay put so
+            // scrolling and refreshes never replay the animation.
+            val isNew = seenUids.add(message.uid)
+            if (isNew && position == messages.lastIndex && messages.size > 1) {
+                Glass.entrance(holder.itemView)
+            } else {
+                holder.itemView.alpha = 1f
+                holder.itemView.translationY = 0f
             }
         }
 

@@ -2,6 +2,8 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
+    android:clipChildren="false"
+    android:clipToPadding="false"
     android:orientation="vertical">
 
     <TextView
@@ -11,6 +13,12 @@
         android:layout_gravity="center_horizontal"
         android:layout_marginTop="14dp"
         android:layout_marginBottom="8dp"
+        android:background="@drawable/bg_date_chip"
+        android:elevation="2dp"
+        android:paddingStart="12dp"
+        android:paddingTop="4dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="4dp"
         android:textColor="@color/ios_secondary_label"
         android:textSize="12sp"
         android:textStyle="bold"
@@ -20,6 +28,8 @@
         android:id="@+id/messageRow"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:clipChildren="false"
+        android:clipToPadding="false"
         android:orientation="vertical">
 
         <TextView
@@ -37,8 +47,9 @@
             android:id="@+id/quoteText"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="2dp"
+            android:layout_marginBottom="3dp"
             android:background="@drawable/bg_quote"
+            android:elevation="1dp"
             android:ellipsize="end"
             android:maxLines="2"
             android:paddingStart="10dp"
@@ -53,11 +64,12 @@
             android:id="@+id/messageText"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:elevation="3dp"
             android:lineSpacingMultiplier="1.15"
-            android:paddingStart="14dp"
-            android:paddingTop="8dp"
-            android:paddingEnd="14dp"
-            android:paddingBottom="9dp"
+            android:paddingStart="15dp"
+            android:paddingTop="9dp"
+            android:paddingEnd="15dp"
+            android:paddingBottom="10dp"
             android:textSize="17sp" />
 
         <TextView
@@ -66,6 +78,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="-6dp"
             android:background="@drawable/bg_reaction"
+            android:elevation="4dp"
             android:paddingStart="7dp"
             android:paddingTop="2dp"
             android:paddingEnd="7dp"

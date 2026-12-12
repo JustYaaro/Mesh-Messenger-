@@ -54,6 +54,7 @@ class QrActivity : AppCompatActivity(), SurfaceHolder.Callback, Camera.PreviewCa
     override fun onCreate(savedInstanceState: Bundle?) {
         Settings.applyAppearance(this)
         super.onCreate(savedInstanceState)
+        Glass.applyAurora(this)
         val scanMode = intent.getBooleanExtra(EXTRA_SCAN, false)
         if (scanMode) showScanner() else showMyQr()
     }
@@ -72,7 +73,7 @@ class QrActivity : AppCompatActivity(), SurfaceHolder.Callback, Camera.PreviewCa
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(dp(24), dp(24), dp(24), dp(24))
-            setBackgroundColor(ContextCompat.getColor(this@QrActivity, R.color.ios_bg))
+            setBackgroundColor(Color.TRANSPARENT)
         }
         root.addView(TextView(this).apply {
             text = "My QR Code"
@@ -92,12 +93,21 @@ class QrActivity : AppCompatActivity(), SurfaceHolder.Callback, Camera.PreviewCa
             )
         })
         val qrBitmap = encodeQr(content, dp(280))
-        root.addView(ImageView(this).apply {
+        val qrCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setBackgroundResource(R.drawable.bg_id_card)
+            elevation = dp(10).toFloat()
+            setPadding(dp(18), dp(18), dp(18), dp(18))
+        }
+        qrCard.addView(ImageView(this).apply {
             layoutParams = LinearLayout.LayoutParams(dp(280), dp(280))
             setImageBitmap(qrBitmap)
+            // Solid white behind the QR itself — scannability first.
             setBackgroundColor(Color.WHITE)
             setPadding(dp(12), dp(12), dp(12), dp(12))
         })
+        root.addView(qrCard)
         root.addView(TextView(this).apply {
             text = name.ifBlank { "Mesh Messenger" }
             textSize = 20f
@@ -115,8 +125,16 @@ class QrActivity : AppCompatActivity(), SurfaceHolder.Callback, Camera.PreviewCa
         })
         root.addView(Button(this).apply {
             text = "Scan a friend's QR"
+            setAllCaps(false)
+            textSize = 17f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            setBackgroundResource(R.drawable.bg_primary_button)
+            stateListAnimator = null
+            elevation = dp(8).toFloat()
+            Glass.pressable(this, 0.97f)
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(52)
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(56)
             ).apply { topMargin = dp(28) }
             setOnClickListener {
                 startActivity(
@@ -127,8 +145,17 @@ class QrActivity : AppCompatActivity(), SurfaceHolder.Callback, Camera.PreviewCa
         })
         root.addView(Button(this).apply {
             text = "Close"
+            setAllCaps(false)
+            textSize = 17f
+            setTextColor(
+                ContextCompat.getColor(this@QrActivity, R.color.ios_blue)
+            )
+            setBackgroundResource(R.drawable.bg_glass_button)
+            stateListAnimator = null
+            elevation = dp(4).toFloat()
+            Glass.pressable(this, 0.97f)
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(52)
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(56)
             ).apply { topMargin = dp(10) }
             setOnClickListener { finish() }
         })
@@ -167,21 +194,31 @@ class QrActivity : AppCompatActivity(), SurfaceHolder.Callback, Camera.PreviewCa
         val hint = TextView(this).apply {
             text = "Point at a Mesh Messenger QR code"
             textSize = 17f
+            setTypeface(null, android.graphics.Typeface.BOLD)
             setTextColor(Color.WHITE)
-            setBackgroundColor(0x66000000)
+            setBackgroundResource(R.drawable.bg_glass_dark_chip)
+            elevation = dp(8).toFloat()
             gravity = Gravity.CENTER
-            setPadding(dp(16), dp(14), dp(16), dp(14))
+            setPadding(dp(20), dp(12), dp(20), dp(12))
         }
         frame.addView(
             hint,
             FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP
-            )
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            ).apply { topMargin = dp(28) }
         )
         val torch = Button(this).apply {
             text = "Torch"
+            setAllCaps(false)
+            textSize = 17f
+            setTextColor(Color.WHITE)
+            setBackgroundResource(R.drawable.bg_glass_dark_chip)
+            stateListAnimator = null
+            elevation = dp(8).toFloat()
+            setPadding(dp(28), dp(12), dp(28), dp(12))
+            Glass.pressable(this, 0.94f)
             setOnClickListener { toggleTorch() }
         }
         frame.addView(

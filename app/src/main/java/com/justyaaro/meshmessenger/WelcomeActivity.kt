@@ -14,6 +14,8 @@ class WelcomeActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_welcome)
+        Glass.applyAurora(this)
+        Glass.pressable(findViewById(R.id.getStartedButton), 0.97f)
 
         findViewById<Button>(R.id.getStartedButton).setOnClickListener {
             startActivity(

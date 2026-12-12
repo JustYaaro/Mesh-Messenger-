@@ -33,6 +33,7 @@ class ProfileActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_profile)
+        Glass.applyAurora(this)
 
         setupMode = intent.getBooleanExtra(EXTRA_SETUP, false)
 
@@ -88,6 +89,10 @@ class ProfileActivity : AppCompatActivity() {
             }
             startActivity(Intent.createChooser(share, "Share my ID"))
         }
+        Glass.pressable(saveButton, 0.97f)
+        Glass.pressable(back, 0.94f)
+        Glass.pressable(findViewById(R.id.profileCopyRow), 0.98f)
+        Glass.pressable(findViewById(R.id.profileShareRow), 0.98f)
         saveButton.setOnClickListener { save() }
     }
 

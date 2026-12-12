@@ -2,12 +2,14 @@ package com.justyaaro.meshmessenger
 
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.widget.TextView
 
 /**
- * iOS-style initial avatars: a soft gradient circle with the first letter
+ * iOS-style initial avatars: a glossy gradient orb with the first letter
  * of the display name. The gradient is derived from the Mesh ID, so the
- * same person always gets the same colors on every phone.
+ * same person always gets the same colors on every phone. A top specular
+ * sheen and a bright rim ring give it the Liquid Glass finish.
  */
 object Avatar {
 
@@ -31,14 +33,25 @@ object Avatar {
         return GRADIENTS[Math.abs(hash) % GRADIENTS.size]
     }
 
-    /** Turns [view] into a circular avatar showing the initial of [name]. */
+    /** Turns [view] into a circular glass avatar showing the initial of [name]. */
     fun bind(view: TextView, name: String, id: String) {
         val initial = name.trim().firstOrNull { it.isLetterOrDigit() }
             ?.uppercaseChar()?.toString() ?: "?"
         view.text = initial
         view.setTextColor(Color.WHITE)
-        view.background = GradientDrawable(
+        val density = view.resources.displayMetrics.density
+        val base = GradientDrawable(
             GradientDrawable.Orientation.TL_BR, gradientFor(id)
+        ).apply {
+            shape = GradientDrawable.OVAL
+            setStroke((1.2f * density).toInt().coerceAtLeast(1), 0x59FFFFFF)
+        }
+        // Specular sheen across the top of the orb.
+        val sheen = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(0x4DFFFFFF, 0x00FFFFFF)
         ).apply { shape = GradientDrawable.OVAL }
+        view.background = LayerDrawable(arrayOf(base, sheen))
+        view.elevation = 3f * density
     }
 }

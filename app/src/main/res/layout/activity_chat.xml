@@ -2,7 +2,7 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/ios_bg"
+    android:background="@android:color/transparent"
     android:orientation="vertical">
 
     <!-- iMessage header: back chevron + Messages, centered avatar/name -->
@@ -20,11 +20,13 @@
         <LinearLayout
             android:id="@+id/backButton"
             android:layout_width="112dp"
-            android:layout_height="48dp"
-            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:layout_height="44dp"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/bg_glass_chip"
             android:clickable="true"
+            android:elevation="5dp"
             android:focusable="true"
-            android:gravity="center_vertical"
+            android:gravity="center"
             android:orientation="horizontal">
 
             <ImageView
@@ -85,7 +87,7 @@
         </LinearLayout>
 
         <Space
-            android:layout_width="112dp"
+            android:layout_width="118dp"
             android:layout_height="1dp" />
     </LinearLayout>
 
@@ -93,11 +95,16 @@
         android:id="@+id/securityBanner"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_marginStart="16dp"
+        android:layout_marginTop="8dp"
+        android:layout_marginEnd="16dp"
+        android:background="@drawable/bg_glass_chip"
+        android:elevation="3dp"
         android:gravity="center"
         android:paddingStart="16dp"
-        android:paddingTop="6dp"
+        android:paddingTop="7dp"
         android:paddingEnd="16dp"
-        android:paddingBottom="6dp"
+        android:paddingBottom="7dp"
         android:textColor="@color/ios_secondary_label"
         android:textSize="12sp"
         android:visibility="gone" />
@@ -117,13 +124,17 @@
         android:id="@+id/replyBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@drawable/bg_tab_bar"
+        android:layout_marginStart="12dp"
+        android:layout_marginEnd="12dp"
+        android:layout_marginBottom="6dp"
+        android:background="@drawable/bg_group_card"
+        android:elevation="6dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingStart="16dp"
         android:paddingTop="8dp"
         android:paddingEnd="8dp"
-        android:paddingBottom="4dp"
+        android:paddingBottom="8dp"
         android:visibility="gone">
 
         <TextView
@@ -153,13 +164,12 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@drawable/bg_tab_bar"
         android:gravity="bottom"
         android:orientation="horizontal"
         android:paddingStart="12dp"
-        android:paddingTop="8dp"
+        android:paddingTop="4dp"
         android:paddingEnd="12dp"
-        android:paddingBottom="10dp">
+        android:paddingBottom="14dp">
 
         <EditText
             android:id="@+id/messageInput"
@@ -167,10 +177,11 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:background="@drawable/bg_input_pill"
+            android:elevation="7dp"
             android:hint="@string/message_hint"
             android:inputType="textMultiLine|textCapSentences"
             android:maxLines="5"
-            android:minHeight="36dp"
+            android:minHeight="44dp"
             android:paddingStart="14dp"
             android:paddingTop="8dp"
             android:paddingEnd="14dp"
@@ -181,13 +192,14 @@
 
         <ImageButton
             android:id="@+id/sendButton"
-            android:layout_width="33dp"
-            android:layout_height="33dp"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
             android:layout_marginStart="8dp"
             android:layout_marginBottom="2dp"
             android:background="@drawable/bg_send_circle"
+            android:elevation="7dp"
             android:contentDescription="@string/send"
-            android:padding="7dp"
+            android:padding="10dp"
             android:src="@drawable/ic_arrow_up" />
     </LinearLayout>
 </LinearLayout>
