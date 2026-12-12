@@ -5,6 +5,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -53,3 +56,23 @@ jobs:
           name: MeshMessenger-apk
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION=$(sed -n 's/.*versionName = System.getenv("VERSION_NAME") ?: "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n 1)
+          if [ -z "$VERSION" ]; then VERSION="0.0"; fi
+          TAG="v${VERSION}-${GITHUB_RUN_NUMBER}"
+          cp app/build/outputs/apk/release/app-release.apk MeshMessenger.apk
+          NOTES="Mesh Messenger ${VERSION} (build ${GITHUB_RUN_NUMBER})
+
+          Download / update: https://github.com/JustYaaro/Mesh-Messenger-/releases/latest/download/MeshMessenger.apk
+
+          Install the APK over the existing app to update — your Mesh ID, contacts and messages are kept. Mesh Messenger works without internet: messages travel phone-to-phone over Bluetooth."
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" MeshMessenger.apk --clobber
+            gh release edit "$TAG" --title "Mesh Messenger ${VERSION}" --notes "$NOTES"
+          else
+            gh release create "$TAG" MeshMessenger.apk --title "Mesh Messenger ${VERSION}" --notes "$NOTES"
+          fi
