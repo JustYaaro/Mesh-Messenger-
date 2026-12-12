@@ -165,11 +165,8 @@ object Store {
                 profileName = profileName.take(60),
                 about = about.take(140),
                 pubKey = if (pubKey.isNotBlank()) pubKey else it.pubKey,
-                securityNotice = if (keyChanged) {
-                    "Security code changed — this contact's encryption key " +
-                        "is different (new phone or reinstall?). Verify the " +
-                        "safety number in contact info if unsure."
-                } else it.securityNotice
+                // Marker only; UI shows the localized notice text.
+                securityNotice = if (keyChanged) "key_changed" else it.securityNotice
             )
         }
         return pubKey.isNotBlank() && before != pubKey
@@ -383,7 +380,7 @@ object Store {
             result.add(
                 Group(
                     id = obj.getString("id"),
-                    name = obj.optString("name", "Group"),
+                    name = obj.optString("name", "").ifBlank { context.getString(R.string.group_default) },
                     creatorId = obj.optString("creatorId", ""),
                     members = members,
                     keyB64 = obj.optString("keyB64", ""),

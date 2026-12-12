@@ -1,6 +1,7 @@
 package com.justyaaro.meshmessenger
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -51,6 +52,10 @@ class QrActivity : AppCompatActivity(), SurfaceHolder.Callback, Camera.PreviewCa
         )
     }
 
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(Settings.wrap(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         Settings.applyAppearance(this)
         super.onCreate(savedInstanceState)
@@ -76,15 +81,13 @@ class QrActivity : AppCompatActivity(), SurfaceHolder.Callback, Camera.PreviewCa
             setBackgroundColor(Color.TRANSPARENT)
         }
         root.addView(TextView(this).apply {
-            text = "My QR Code"
+            text = getString(R.string.my_qr_title)
             textSize = 28f
             setTypeface(null, android.graphics.Typeface.BOLD)
             setTextColor(ContextCompat.getColor(this@QrActivity, R.color.ios_label))
         })
         root.addView(TextView(this).apply {
-            text = "Let a friend scan this to add you. It carries your Mesh " +
-                "ID and encryption key, so your chat is end-to-end " +
-                "encrypted from the first message."
+            text = getString(R.string.my_qr_desc)
             textSize = 15f
             gravity = Gravity.CENTER
             setPadding(0, dp(10), 0, dp(20))
@@ -124,7 +127,7 @@ class QrActivity : AppCompatActivity(), SurfaceHolder.Callback, Camera.PreviewCa
             )
         })
         root.addView(Button(this).apply {
-            text = "Scan a friend's QR"
+            text = getString(R.string.scan_friend_qr)
             setAllCaps(false)
             textSize = 17f
             setTypeface(null, android.graphics.Typeface.BOLD)
@@ -144,7 +147,7 @@ class QrActivity : AppCompatActivity(), SurfaceHolder.Callback, Camera.PreviewCa
             }
         })
         root.addView(Button(this).apply {
-            text = "Close"
+            text = getString(R.string.close)
             setAllCaps(false)
             textSize = 17f
             setTextColor(
@@ -192,7 +195,7 @@ class QrActivity : AppCompatActivity(), SurfaceHolder.Callback, Camera.PreviewCa
             )
         )
         val hint = TextView(this).apply {
-            text = "Point at a Mesh Messenger QR code"
+            text = getString(R.string.scan_hint)
             textSize = 17f
             setTypeface(null, android.graphics.Typeface.BOLD)
             setTextColor(Color.WHITE)
@@ -210,7 +213,7 @@ class QrActivity : AppCompatActivity(), SurfaceHolder.Callback, Camera.PreviewCa
             ).apply { topMargin = dp(28) }
         )
         val torch = Button(this).apply {
-            text = "Torch"
+            text = getString(R.string.torch)
             setAllCaps(false)
             textSize = 17f
             setTextColor(Color.WHITE)
@@ -241,8 +244,7 @@ class QrActivity : AppCompatActivity(), SurfaceHolder.Callback, Camera.PreviewCa
         ) {
             Toast.makeText(
                 this,
-                "Camera permission is needed to scan QR codes. " +
-                    "You can still add contacts by Mesh ID.",
+                R.string.camera_permission_needed,
                 Toast.LENGTH_LONG
             ).show()
             finish()
@@ -259,7 +261,7 @@ class QrActivity : AppCompatActivity(), SurfaceHolder.Callback, Camera.PreviewCa
             camera?.startPreview()
             scanning = true
         } catch (e: Exception) {
-            Toast.makeText(this, "Could not open the camera", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, R.string.camera_open_failed, Toast.LENGTH_LONG).show()
             finish()
         }
     }
@@ -303,7 +305,7 @@ class QrActivity : AppCompatActivity(), SurfaceHolder.Callback, Camera.PreviewCa
             }
             cam.parameters = params
         } catch (e: Exception) {
-            Toast.makeText(this, "Torch not available", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, R.string.torch_unavailable, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -342,13 +344,13 @@ class QrActivity : AppCompatActivity(), SurfaceHolder.Callback, Camera.PreviewCa
         }
         val id = uri?.lastPathSegment?.let { Identity.normalize(it) }
         if (uri == null || uri.scheme != "mesh" || uri.host != "add" || id == null) {
-            Toast.makeText(this, "That is not a Mesh Messenger QR code", Toast.LENGTH_LONG)
+            Toast.makeText(this, R.string.qr_not_mesh, Toast.LENGTH_LONG)
                 .show()
             handled = false
             return
         }
         if (id == Identity.myId(this)) {
-            Toast.makeText(this, "That is your own QR code", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, R.string.qr_own, Toast.LENGTH_SHORT).show()
             handled = false
             return
         }
@@ -363,9 +365,9 @@ class QrActivity : AppCompatActivity(), SurfaceHolder.Callback, Camera.PreviewCa
         Toast.makeText(
             this,
             if (key.isNotBlank()) {
-                "Added — chat is end-to-end encrypted 🔒"
+                getString(R.string.added_encrypted)
             } else {
-                "Contact added"
+                getString(R.string.contact_added)
             },
             Toast.LENGTH_LONG
         ).show()

@@ -1,6 +1,8 @@
 package com.justyaaro.meshmessenger
 
 import android.content.Context
+import android.content.res.Configuration
+import java.util.Locale
 import androidx.appcompat.app.AppCompatDelegate
 
 /** User settings, stored locally. */
@@ -45,6 +47,28 @@ object Settings {
     fun setAppearance(context: Context, value: Int) {
         prefs(context).edit().putInt("appearance", value).apply()
         applyAppearance(context)
+    }
+
+    /**
+     * App language: "en" or "my" (Myanmar). Unset = follow the phone
+     * (Myanmar system language -> Myanmar, anything else -> English).
+     */
+    fun language(context: Context): String {
+        val saved = prefs(context).getString("language", null)
+        if (saved == "en" || saved == "my") return saved
+        return if (Locale.getDefault().language == "my") "my" else "en"
+    }
+
+    fun setLanguage(context: Context, code: String) =
+        prefs(context).edit().putString("language", code).apply()
+
+    fun locale(context: Context): Locale = Locale(language(context))
+
+    /** Wrap a context so resources resolve in the chosen app language. */
+    fun wrap(context: Context): Context {
+        val config = Configuration(context.resources.configuration)
+        config.setLocale(locale(context))
+        return context.createConfigurationContext(config)
     }
 
     fun applyAppearance(context: Context) {

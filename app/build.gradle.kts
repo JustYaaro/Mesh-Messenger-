@@ -14,7 +14,7 @@ android {
         // CI passes VERSION_CODE (workflow run number + offset) so every
         // build is newer than the last and installs as an update.
         versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 3
-        versionName = System.getenv("VERSION_NAME") ?: "5.2"
+        versionName = System.getenv("VERSION_NAME") ?: "5.3"
     }
 
     // Permanent release signing key, supplied by CI from GitHub secrets.

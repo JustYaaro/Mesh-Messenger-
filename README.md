@@ -1,5 +1,7 @@
 # Mesh Messenger
 
+<p align="center"><img src="docs/logo.svg" width="120" alt="Mesh Messenger logo"></p>
+
 An offline messenger for internet-shutdown situations. **No internet, no
 WiFi, no hotspot, no login, no server, no pairing.** Phones pass text
 messages to each other over Bluetooth LE broadcast, relaying phone-to-phone
@@ -8,6 +10,12 @@ can travel.
 
 The app does not even declare the `INTERNET` permission: it cannot use the
 internet if it wanted to.
+
+## Language
+
+English and Myanmar (မြန်မာ) are built in. Settings → Language switches
+the whole app immediately; by default the app follows the phone
+(Myanmar system language → Myanmar, otherwise English).
 
 ## Design (v5.0 — Liquid Glass)
 

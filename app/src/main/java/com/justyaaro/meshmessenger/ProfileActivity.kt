@@ -30,6 +30,10 @@ class ProfileActivity : AppCompatActivity() {
     private lateinit var nameDisplay: TextView
     private var setupMode = false
 
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(Settings.wrap(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_profile)
@@ -50,10 +54,9 @@ class ProfileActivity : AppCompatActivity() {
             if (setupMode) R.string.setup_title else R.string.profile_title
         )
         subtitle.text = if (setupMode) {
-            "Pick a display name. Your Mesh ID below is your address — " +
-                "share it so people can message you."
+            getString(R.string.setup_subtitle)
         } else {
-            "Your Mesh ID is your address — share it so people can message you."
+            getString(R.string.profile_subtitle)
         }
         saveButton.text = getString(
             if (setupMode) R.string.continue_label else R.string.save
@@ -76,18 +79,17 @@ class ProfileActivity : AppCompatActivity() {
             clipboard.setPrimaryClip(
                 ClipData.newPlainText("Mesh Messenger ID", Identity.format(myId))
             )
-            Toast.makeText(this, "ID copied", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, R.string.id_copied, Toast.LENGTH_SHORT).show()
         }
         findViewById<View>(R.id.profileShareRow).setOnClickListener {
             val share = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
                 putExtra(
                     Intent.EXTRA_TEXT,
-                    "My Mesh Messenger ID is ${Identity.format(myId)} — " +
-                        "add me and we can message without internet."
+                    getString(R.string.share_id_text, Identity.format(myId))
                 )
             }
-            startActivity(Intent.createChooser(share, "Share my ID"))
+            startActivity(Intent.createChooser(share, getString(R.string.share_my_id)))
         }
         Glass.pressable(saveButton, 0.97f)
         Glass.pressable(back, 0.94f)
@@ -99,14 +101,14 @@ class ProfileActivity : AppCompatActivity() {
     private fun refreshHeader() {
         val typed = if (::nameInput.isInitialized) nameInput.text.toString().trim() else ""
         val name = typed.ifBlank { Identity.myName(this) }
-        nameDisplay.text = name.ifBlank { "Your Name" }
+        nameDisplay.text = name.ifBlank { getString(R.string.your_name) }
         Avatar.bind(avatarView, name.ifBlank { "?" }, Identity.myId(this))
     }
 
     private fun save() {
         val name = nameInput.text.toString().trim()
         if (name.isEmpty()) {
-            Toast.makeText(this, "Please enter a display name", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, R.string.enter_display_name, Toast.LENGTH_SHORT).show()
             nameInput.requestFocus()
             return
         }
@@ -120,7 +122,7 @@ class ProfileActivity : AppCompatActivity() {
             startActivity(intent)
             finish()
         } else {
-            Toast.makeText(this, "Profile saved", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, R.string.profile_saved, Toast.LENGTH_SHORT).show()
             finish()
         }
     }

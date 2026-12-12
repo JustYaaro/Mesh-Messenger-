@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Liquid Glass aurora behind the logo glyph: teal -> blue -> violet. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <gradient android:startColor="#2FD4E8" android:centerColor="#0A84FF"
+                android:endColor="#7D5CFF" android:angle="315" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <gradient android:startColor="#59FFFFFF"
+                android:centerColor="#00FFFFFF" android:endColor="#00FFFFFF"
+                android:centerY="0.3" android:angle="270" />
+        </shape>
+    </item>
+</layer-list>

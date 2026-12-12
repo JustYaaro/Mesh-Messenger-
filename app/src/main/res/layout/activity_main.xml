@@ -331,7 +331,7 @@
                 android:focusable="true"
                 android:foreground="?android:attr/selectableItemBackground"
                 android:padding="16dp"
-                android:text="Profile photo (stays on this phone — too big to send over Bluetooth)"
+                android:text="@string/profile_photo_note"
                 android:textColor="@color/ios_blue"
                 android:textSize="15sp" />
 
@@ -599,7 +599,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
                 android:text="@string/tab_chats"
-                android:textSize="10sp" />
+                android:textSize="11sp" />
         </LinearLayout>
 
         <LinearLayout
@@ -625,7 +625,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
                 android:text="@string/tab_profile"
-                android:textSize="10sp" />
+                android:textSize="11sp" />
         </LinearLayout>
         <LinearLayout
             android:id="@+id/tabNearby"
@@ -650,7 +650,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
                 android:text="@string/tab_nearby"
-                android:textSize="10sp" />
+                android:textSize="11sp" />
         </LinearLayout>
 
         <LinearLayout
@@ -676,7 +676,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
                 android:text="@string/tab_settings"
-                android:textSize="10sp" />
+                android:textSize="11sp" />
         </LinearLayout>
         </LinearLayout>
     </FrameLayout>

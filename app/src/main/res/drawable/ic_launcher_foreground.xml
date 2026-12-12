@@ -1,12 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Mesh: three nodes connected by lines, white on blue gradient. -->
+<!-- Mesh Messenger logo: a glass chat bubble holding connected mesh
+     nodes — messenger + mesh in one glyph. White bubble, coloured nodes. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <path android:strokeColor="#FFFFFF" android:strokeWidth="5"
+    <!-- chat bubble with tail -->
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M44,29 L64,29 A15,15 0 0 1 79,44 L79,52 A15,15 0 0 1 64,67 L53,67 L38,80 L40.5,67 L44,67 A15,15 0 0 1 29,52 L29,44 A15,15 0 0 1 44,29 Z" />
+    <!-- glass sheen across the top of the bubble -->
+    <path android:fillColor="#33BFE3FF"
+        android:pathData="M44,29 L64,29 A15,15 0 0 1 79,44 L79,46 L29,46 L29,44 A15,15 0 0 1 44,29 Z" />
+    <!-- mesh links -->
+    <path android:strokeColor="#9DB9F2" android:strokeWidth="3.6"
         android:strokeLineCap="round"
-        android:pathData="M54,36 L35,71 M54,36 L73,71 M35,71 L73,71" />
-    <path android:fillColor="#FFFFFF" android:pathData="M54,27 a9,9 0 1,0 0.1,0 Z" />
-    <path android:fillColor="#FFFFFF" android:pathData="M35,62 a9,9 0 1,0 0.1,0 Z" />
-    <path android:fillColor="#FFFFFF" android:pathData="M73,62 a9,9 0 1,0 0.1,0 Z" />
+        android:pathData="M43,53 L60,41 M60,41 L64,56 M43,53 L64,56" />
+    <!-- mesh nodes -->
+    <path android:fillColor="#007AFF" android:pathData="M43,47.6 a5.4,5.4 0 1,0 0.1,0 Z" />
+    <path android:fillColor="#AF52DE" android:pathData="M60,35.6 a5.4,5.4 0 1,0 0.1,0 Z" />
+    <path android:fillColor="#00B8C9" android:pathData="M64,51.4 a4.6,4.6 0 1,0 0.1,0 Z" />
 </vector>

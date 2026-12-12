@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- iOS 26 Liquid Glass palette (dark) -->
-    <color name="ios_blue">#0A84FF</color>
+    <color name="ios_blue">#2E7CF6</color>
     <color name="ios_blue_pressed">#0062CC</color>
     <color name="ios_green">#30D158</color>
     <color name="ios_red">#FF453A</color>
@@ -18,10 +18,10 @@
     <color name="ios_fill">#33767880</color>
     <color name="ios_search_bg">#5928282E</color>
     <color name="ios_nav_bg">#6610141F</color>
-    <color name="ios_bubble_out">#0A84FF</color>
+    <color name="ios_bubble_out">#2E7CF6</color>
     <color name="ios_bubble_in">#8C33333B</color>
     <color name="ios_bubble_in_text">#FFFFFF</color>
-    <color name="ic_launcher_background">#0A84FF</color>
+    <color name="ic_launcher_background">#2E7CF6</color>
     <!-- Liquid Glass materials -->
     <color name="glass_fill">#8C28282E</color>
     <color name="glass_fill_strong">#B82E2E36</color>

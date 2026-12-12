@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
@@ -18,13 +19,17 @@ import androidx.core.app.NotificationCompat
  */
 class MeshService : Service() {
 
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(Settings.wrap(newBase))
+    }
+
     override fun onCreate() {
         super.onCreate()
         val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         manager.createNotificationChannel(
             NotificationChannel(
                 CHANNEL_ID,
-                "Mesh status",
+                getString(R.string.notif_channel_status),
                 NotificationManager.IMPORTANCE_LOW
             )
         )
@@ -35,7 +40,7 @@ class MeshService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(getString(R.string.service_title))
             .setContentText(getString(R.string.service_text))
             .setContentIntent(openApp)

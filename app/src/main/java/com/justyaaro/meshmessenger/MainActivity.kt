@@ -76,6 +76,10 @@ class MainActivity : AppCompatActivity() {
             refresh()
         }
 
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(Settings.wrap(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         Settings.applyAppearance(this)
         super.onCreate(savedInstanceState)
@@ -295,8 +299,8 @@ class MainActivity : AppCompatActivity() {
         val archivedCount = allRows.count { it.archived() }
         val toggle = findViewById<TextView>(R.id.archivedToggle)
         toggle.visibility = if (archivedCount > 0) View.VISIBLE else View.GONE
-        toggle.text = if (showArchived) "Hide archived ($archivedCount)"
-        else "Archived ($archivedCount)"
+        toggle.text = if (showArchived) getString(R.string.hide_archived_count, archivedCount)
+        else getString(R.string.archived_count, archivedCount)
         applyFilter()
         when (selectedTab) {
             1 -> refreshProfileTab()
@@ -336,7 +340,7 @@ class MainActivity : AppCompatActivity() {
     // ---- Compose menu: new chat / new group / scan QR ----
 
     private fun showComposeMenu() {
-        val actions = arrayOf("Add contact by ID", "New group", "Scan QR code", "My QR code")
+        val actions = arrayOf(getString(R.string.compose_add_by_id), getString(R.string.compose_new_group), getString(R.string.compose_scan_qr), getString(R.string.compose_my_qr))
         AlertDialog.Builder(this)
             .setItems(actions) { _, which ->
                 when (which) {
@@ -356,48 +360,48 @@ class MainActivity : AppCompatActivity() {
         val contacts = Store.contacts(this).filter { !it.blocked }
         if (contacts.isEmpty()) {
             Toast.makeText(
-                this, "Add a contact first, then create a group", Toast.LENGTH_LONG
+                this, R.string.add_contact_first_group, Toast.LENGTH_LONG
             ).show()
             return
         }
         val nameInput = EditText(this).apply {
-            hint = "Group name"
+            hint = getString(R.string.group_name_hint)
             setPadding(dp(20), dp(16), dp(20), dp(16))
         }
         AlertDialog.Builder(this)
-            .setTitle("New group")
+            .setTitle(R.string.new_group)
             .setView(nameInput)
-            .setPositiveButton("Next") { _, _ ->
+            .setPositiveButton(R.string.next) { _, _ ->
                 val name = nameInput.text.toString().trim()
                 if (name.isEmpty()) {
-                    Toast.makeText(this, "Give the group a name", Toast.LENGTH_SHORT)
+                    Toast.makeText(this, R.string.give_group_name, Toast.LENGTH_SHORT)
                         .show()
                     return@setPositiveButton
                 }
                 pickGroupMembers(name, contacts)
             }
-            .setNegativeButton("Cancel", null)
+            .setNegativeButton(R.string.cancel, null)
             .show()
     }
 
     private fun pickGroupMembers(name: String, contacts: List<Contact>) {
         val checked = BooleanArray(contacts.size)
         AlertDialog.Builder(this)
-            .setTitle("Add members")
+            .setTitle(R.string.add_members)
             .setMultiChoiceItems(
                 contacts.map { it.displayName() }.toTypedArray(), checked
             ) { _, which, isChecked -> checked[which] = isChecked }
-            .setPositiveButton("Create") { _, _ ->
+            .setPositiveButton(R.string.create) { _, _ ->
                 val chosen = contacts.filterIndexed { i, _ -> checked[i] }
                 if (chosen.isEmpty()) {
                     Toast.makeText(
-                        this, "Pick at least one member", Toast.LENGTH_SHORT
+                        this, R.string.pick_member, Toast.LENGTH_SHORT
                     ).show()
                     return@setPositiveButton
                 }
                 createGroup(name, chosen)
             }
-            .setNegativeButton("Cancel", null)
+            .setNegativeButton(R.string.cancel, null)
             .show()
     }
 
@@ -424,9 +428,8 @@ class MainActivity : AppCompatActivity() {
         refresh()
         Toast.makeText(
             this,
-            if (queued == 0) "Group created 🔒"
-            else "Group created — $queued invite(s) waiting for their " +
-                "encryption key (they'll get it when their profile arrives)",
+            if (queued == 0) getString(R.string.group_created)
+            else getString(R.string.group_created_queued, queued),
             Toast.LENGTH_LONG
         ).show()
         startActivity(
@@ -438,32 +441,32 @@ class MainActivity : AppCompatActivity() {
 
     private fun showGroupMenu(group: Group) {
         val actions = mutableListOf<String>()
-        actions += if (group.pinned) "Unpin" else "Pin"
-        actions += if (group.archived) "Unarchive" else "Archive"
-        actions += if (group.muted) "Unmute" else "Mute"
-        actions += "Clear history"
-        actions += if (group.left) "Delete group" else "Leave group"
+        actions += if (group.pinned) getString(R.string.unpin) else getString(R.string.pin)
+        actions += if (group.archived) getString(R.string.unarchive) else getString(R.string.archive)
+        actions += if (group.muted) getString(R.string.unmute) else getString(R.string.mute)
+        actions += getString(R.string.clear_history)
+        actions += if (group.left) getString(R.string.delete_group) else getString(R.string.leave_group)
         AlertDialog.Builder(this)
             .setTitle(group.name)
             .setItems(actions.toTypedArray()) { _, which ->
                 when (actions[which]) {
-                    "Pin", "Unpin" -> Store.updateGroup(this, group.id) {
+                    getString(R.string.pin), getString(R.string.unpin) -> Store.updateGroup(this, group.id) {
                         it.copy(pinned = !it.pinned)
                     }
-                    "Archive", "Unarchive" -> Store.updateGroup(this, group.id) {
+                    getString(R.string.archive), getString(R.string.unarchive) -> Store.updateGroup(this, group.id) {
                         it.copy(archived = !it.archived)
                     }
-                    "Mute", "Unmute" -> Store.updateGroup(this, group.id) {
+                    getString(R.string.mute), getString(R.string.unmute) -> Store.updateGroup(this, group.id) {
                         it.copy(muted = !it.muted)
                     }
-                    "Clear history" -> confirmAction(
-                        "Clear history in ${group.name}?"
+                    getString(R.string.clear_history) -> confirmAction(
+                        getString(R.string.clear_history_in_group, group.name)
                     ) {
                         Store.clearHistory(this, group.chatKey())
                         Store.clearUnread(this, group.chatKey())
                         refresh()
                     }
-                    "Leave group" -> confirmAction("Leave ${group.name}?") {
+                    getString(R.string.leave_group) -> confirmAction(getString(R.string.leave_group_q, group.name)) {
                         val myId = Identity.myId(this)
                         val updated = group.copy(
                             members = group.members - myId, left = true
@@ -476,8 +479,8 @@ class MainActivity : AppCompatActivity() {
                         }
                         refresh()
                     }
-                    "Delete group" -> confirmAction(
-                        "Delete ${group.name} and its messages from this phone?"
+                    getString(R.string.delete_group) -> confirmAction(
+                        getString(R.string.delete_group_q, group.name)
                     ) {
                         Store.deleteGroup(this, group.id)
                         refresh()
@@ -492,38 +495,37 @@ class MainActivity : AppCompatActivity() {
 
     private fun showChatMenu(contact: Contact) {
         val actions = mutableListOf<String>()
-        actions += if (contact.pinned) "Unpin" else "Pin"
-        actions += if (contact.archived) "Unarchive" else "Archive"
-        actions += if (contact.muted) "Unmute" else "Mute"
-        actions += if (contact.blocked) "Unblock" else "Block"
-        actions += "Clear history"
-        actions += "Delete chat"
+        actions += if (contact.pinned) getString(R.string.unpin) else getString(R.string.pin)
+        actions += if (contact.archived) getString(R.string.unarchive) else getString(R.string.archive)
+        actions += if (contact.muted) getString(R.string.unmute) else getString(R.string.mute)
+        actions += if (contact.blocked) getString(R.string.unblock) else getString(R.string.block)
+        actions += getString(R.string.clear_history)
+        actions += getString(R.string.delete_chat)
         AlertDialog.Builder(this)
             .setTitle(contact.displayName())
             .setItems(actions.toTypedArray()) { _, which ->
                 when (actions[which]) {
-                    "Pin", "Unpin" -> Store.updateContact(this, contact.id) {
+                    getString(R.string.pin), getString(R.string.unpin) -> Store.updateContact(this, contact.id) {
                         it.copy(pinned = !it.pinned)
                     }
-                    "Archive", "Unarchive" -> Store.updateContact(this, contact.id) {
+                    getString(R.string.archive), getString(R.string.unarchive) -> Store.updateContact(this, contact.id) {
                         it.copy(archived = !it.archived)
                     }
-                    "Mute", "Unmute" -> Store.updateContact(this, contact.id) {
+                    getString(R.string.mute), getString(R.string.unmute) -> Store.updateContact(this, contact.id) {
                         it.copy(muted = !it.muted)
                     }
-                    "Block", "Unblock" -> Store.updateContact(this, contact.id) {
+                    getString(R.string.block), getString(R.string.unblock) -> Store.updateContact(this, contact.id) {
                         it.copy(blocked = !it.blocked)
                     }
-                    "Clear history" -> confirmAction(
-                        "Clear history with ${contact.displayName()}?"
+                    getString(R.string.clear_history) -> confirmAction(
+                        getString(R.string.clear_history_with, contact.displayName())
                     ) {
                         Store.clearHistory(this, contact.id)
                         Store.clearUnread(this, contact.id)
                         refresh()
                     }
-                    "Delete chat" -> confirmAction(
-                        "Delete chat with ${contact.displayName()}? " +
-                            "The contact and all messages will be removed from this phone."
+                    getString(R.string.delete_chat) -> confirmAction(
+                        getString(R.string.delete_chat_q, contact.displayName())
                     ) {
                         Store.deleteContact(this, contact.id)
                         refresh()
@@ -537,8 +539,8 @@ class MainActivity : AppCompatActivity() {
     private fun confirmAction(message: String, action: () -> Unit) {
         AlertDialog.Builder(this)
             .setMessage(message)
-            .setPositiveButton("Yes") { _, _ -> action() }
-            .setNegativeButton("Cancel", null)
+            .setPositiveButton(R.string.yes) { _, _ -> action() }
+            .setNegativeButton(R.string.cancel, null)
             .show()
     }
 
@@ -548,18 +550,16 @@ class MainActivity : AppCompatActivity() {
         val container = findViewById<android.widget.LinearLayout>(R.id.nearbyContainer)
         container.setPadding(dp(16), dp(12), dp(16), dp(28))
         container.removeAllViews()
-        container.addView(largeTitle("Nearby"))
+        container.addView(largeTitle(getString(R.string.nearby_title)))
         container.addView(secondaryText(
-            "Mesh phones heard over Bluetooth recently. " +
-                "Tap one to add or message them — no internet involved."
+            getString(R.string.nearby_desc)
         ))
         val heard = Store.heard(this)
             .filterKeys { it != Identity.myId(this) }
             .entries.sortedByDescending { it.value }
         if (heard.isEmpty()) {
             container.addView(secondaryText(
-                "No Mesh phones heard yet. Keep Bluetooth on and stay near " +
-                    "other Mesh Messenger phones."
+                getString(R.string.nearby_empty)
             ))
             return
         }
@@ -602,7 +602,7 @@ class MainActivity : AppCompatActivity() {
             })
             texts.addView(TextView(this).apply {
                 text = "${Identity.format(id)} · ${lastHeardText(lastSeen)}" +
-                    if (contact != null) " · in contacts" else ""
+                    if (contact != null) getString(R.string.in_contacts) else ""
                 textSize = 14f
                 setTextColor(
                     ContextCompat.getColor(this@MainActivity, R.color.ios_secondary_label)
@@ -618,19 +618,19 @@ class MainActivity : AppCompatActivity() {
                     )
                 } else {
                     val input = EditText(this).apply {
-                        hint = "Name for ${Identity.format(id)}"
+                        hint = getString(R.string.name_for_id, Identity.format(id))
                         setPadding(dp(20), dp(12), dp(20), dp(12))
                     }
                     AlertDialog.Builder(this)
-                        .setTitle("Add ${Identity.format(id)}")
+                        .setTitle(getString(R.string.add_id_title, Identity.format(id)))
                         .setView(input)
-                        .setPositiveButton("Add") { _, _ ->
+                        .setPositiveButton(R.string.add) { _, _ ->
                             Store.upsertContact(this, id, input.text.toString().trim())
                             MeshEngine.sendProfile(id)
                             refresh()
-                            Toast.makeText(this, "Contact added", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(this, R.string.contact_added, Toast.LENGTH_SHORT).show()
                         }
-                        .setNegativeButton("Cancel", null)
+                        .setNegativeButton(R.string.cancel, null)
                         .show()
                 }
             }
@@ -641,10 +641,10 @@ class MainActivity : AppCompatActivity() {
     private fun lastHeardText(timestamp: Long): String {
         val diff = System.currentTimeMillis() - timestamp
         return when {
-            diff < 60_000L -> "heard just now"
-            diff < 60 * 60_000L -> "heard ${diff / 60_000L} min ago"
-            diff < 24 * 60 * 60_000L -> "heard ${diff / 3_600_000L} hr ago"
-            else -> "heard ${diff / 86_400_000L} days ago"
+            diff < 60_000L -> getString(R.string.heard_just_now)
+            diff < 60 * 60_000L -> getString(R.string.heard_min_ago, diff / 60_000L)
+            diff < 24 * 60 * 60_000L -> getString(R.string.heard_hr_ago, diff / 3_600_000L)
+            else -> getString(R.string.heard_days_ago, diff / 86_400_000L)
         }
     }
 
@@ -653,39 +653,55 @@ class MainActivity : AppCompatActivity() {
     private fun refreshSettings() {
         val container = findViewById<android.widget.LinearLayout>(R.id.settingsContainer)
         container.removeAllViews()
-        container.addView(largeTitle("Settings"))
+        container.addView(largeTitle(getString(R.string.settings_title)))
 
-        container.addView(sectionLabel("MESSAGES"))
+        container.addView(sectionLabel(getString(R.string.section_messages)))
         container.addView(switchRow(
-            "Notifications", Settings.notifications(this)
+            getString(R.string.notifications), Settings.notifications(this)
         ) { Settings.setNotifications(this, it) })
         container.addView(switchRow(
-            "Read receipts", Settings.readReceipts(this)
+            getString(R.string.read_receipts), Settings.readReceipts(this)
         ) { Settings.setReadReceipts(this, it) })
         container.addView(switchRow(
-            "Typing indicator", Settings.typingIndicator(this)
+            getString(R.string.typing_indicator), Settings.typingIndicator(this)
         ) { Settings.setTypingIndicator(this, it) })
 
-        container.addView(sectionLabel("SPEED"))
+        container.addView(sectionLabel(getString(R.string.section_speed)))
         container.addView(switchRow(
-            "Fast mode", Settings.fastMode(this)
+            getString(R.string.fast_mode), Settings.fastMode(this)
         ) {
             Settings.setFastMode(this, it)
             MeshEngine.applySpeedMode()
         })
         container.addView(secondaryText(
-            "Fast mode keeps the Bluetooth radio at full speed so messages " +
-                "arrive in about a second. It uses more battery. Turn it " +
-                "off for Balanced mode if battery matters more than speed."
+            getString(R.string.fast_mode_desc)
         ))
 
-        container.addView(sectionLabel("APPEARANCE"))
-        val appearanceNames = listOf("System", "Light", "Dark")
+        container.addView(sectionLabel(getString(R.string.language)))
+        val languageNames = listOf(
+            getString(R.string.language_english),
+            getString(R.string.language_myanmar)
+        )
+        val currentLanguage = if (Settings.language(this) == "my") 1 else 0
         container.addView(actionRow(
-            "Appearance: ${appearanceNames[Settings.appearance(this)]}"
+            getString(R.string.language_row, languageNames[currentLanguage])
         ) {
             AlertDialog.Builder(this)
-                .setTitle("Appearance")
+                .setTitle(R.string.language)
+                .setItems(languageNames.toTypedArray()) { _, which ->
+                    Settings.setLanguage(this, if (which == 1) "my" else "en")
+                    recreate()
+                }
+                .show()
+        })
+
+        container.addView(sectionLabel(getString(R.string.section_appearance)))
+        val appearanceNames = listOf(getString(R.string.appearance_system), getString(R.string.appearance_light), getString(R.string.appearance_dark))
+        container.addView(actionRow(
+            getString(R.string.appearance_row, appearanceNames[Settings.appearance(this)])
+        ) {
+            AlertDialog.Builder(this)
+                .setTitle(R.string.appearance)
                 .setItems(appearanceNames.toTypedArray()) { _, which ->
                     Settings.setAppearance(this, which)
                     recreate()
@@ -693,31 +709,20 @@ class MainActivity : AppCompatActivity() {
                 .show()
         })
 
-        container.addView(sectionLabel("ABOUT"))
+        container.addView(sectionLabel(getString(R.string.section_about)))
         val version = try {
             packageManager.getPackageInfo(packageName, 0).versionName
         } catch (e: Exception) {
             "?"
         }
-        container.addView(infoCard(
-            "Mesh Messenger $version\n\n" +
-                "Messages travel phone-to-phone over Bluetooth — no internet, " +
-                "no server, no sign-up. Your Mesh ID is your address.\n\n" +
-                "Honest limits: messages only reach as far as nearby Mesh " +
-                "phones can relay them; undelivered messages keep retrying " +
-                "for 24 hours. Profile photos stay on your phone.\n\n" +
-                "🔒 Chats are end-to-end encrypted (ECDH + AES-256-GCM) " +
-                "once keys are exchanged via profile or QR code; group " +
-                "chats use a shared group key. Relay phones can see who " +
-                "is messaging whom, but not the content."
-        ))
+        container.addView(infoCard(getString(R.string.about_app, version)))
 
-        container.addView(sectionLabel("DANGER ZONE"))
-        container.addView(actionRow("Clear all chats", danger = true) {
-            confirmAction("Delete all messages on this phone? Contacts stay.") {
+        container.addView(sectionLabel(getString(R.string.section_danger)))
+        container.addView(actionRow(getString(R.string.clear_all_chats), danger = true) {
+            confirmAction(getString(R.string.clear_all_q)) {
                 Store.clearAllChats(this)
                 refresh()
-                Toast.makeText(this, "All chats cleared", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, R.string.all_chats_cleared, Toast.LENGTH_SHORT).show()
             }
         })
     }
@@ -838,18 +843,17 @@ class MainActivity : AppCompatActivity() {
             clipboard.setPrimaryClip(
                 ClipData.newPlainText("Mesh Messenger ID", Identity.format(myId))
             )
-            Toast.makeText(this, "ID copied", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, R.string.id_copied, Toast.LENGTH_SHORT).show()
         }
         findViewById<View>(R.id.tabShareRow).setOnClickListener {
             val share = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
                 putExtra(
                     Intent.EXTRA_TEXT,
-                    "My Mesh Messenger ID is ${Identity.format(myId)} — " +
-                        "add me and we can message without internet."
+                    getString(R.string.share_id_text, Identity.format(myId))
                 )
             }
-            startActivity(Intent.createChooser(share, "Share my ID"))
+            startActivity(Intent.createChooser(share, getString(R.string.share_my_id)))
         }
         findViewById<View>(R.id.tabPhotoRow).setOnClickListener {
             photoLauncher.launch("image/*")
@@ -860,7 +864,7 @@ class MainActivity : AppCompatActivity() {
         if (card != null && card.findViewWithTag<View>("qrRows") == null) {
             val qrRow = TextView(this).apply {
                 tag = "qrRows"
-                text = "My QR Code  ›"
+                text = getString(R.string.my_qr_row)
                 textSize = 17f
                 setTextColor(
                     ContextCompat.getColor(this@MainActivity, R.color.ios_blue)
@@ -873,7 +877,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             val scanRow = TextView(this).apply {
-                text = "Scan QR Code  ›"
+                text = getString(R.string.scan_qr_row)
                 textSize = 17f
                 setTextColor(
                     ContextCompat.getColor(this@MainActivity, R.color.ios_blue)
@@ -897,7 +901,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.tabSaveButton).setOnClickListener {
             val name = findViewById<EditText>(R.id.tabNameInput).text.toString().trim()
             if (name.isEmpty()) {
-                Toast.makeText(this, "Please enter a display name", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, R.string.enter_display_name, Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
             Identity.setMyName(this, name)
@@ -907,7 +911,7 @@ class MainActivity : AppCompatActivity() {
             )
             MeshEngine.broadcastProfileToContacts()
             refreshProfileTab()
-            Toast.makeText(this, "Profile saved", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, R.string.profile_saved, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -919,7 +923,7 @@ class MainActivity : AppCompatActivity() {
             name.ifBlank { "?" },
             myId
         )
-        findViewById<TextView>(R.id.tabProfileName).text = name.ifBlank { "Your Name" }
+        findViewById<TextView>(R.id.tabProfileName).text = name.ifBlank { getString(R.string.your_name) }
         findViewById<TextView>(R.id.tabProfileId).text = Identity.format(myId)
         findViewById<TextView>(R.id.tabIdText).text = Identity.format(myId)
         findViewById<TextView>(R.id.tabStatusText).text = MeshEngine.statusText
@@ -996,10 +1000,10 @@ class MainActivity : AppCompatActivity() {
                 scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, out)
             }
             refreshProfileTab()
-            Toast.makeText(this, "Profile photo saved on this phone", Toast.LENGTH_SHORT)
+            Toast.makeText(this, R.string.photo_saved, Toast.LENGTH_SHORT)
                 .show()
         } catch (e: Exception) {
-            Toast.makeText(this, "Could not load that photo", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, R.string.photo_load_failed, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -1027,18 +1031,18 @@ class MainActivity : AppCompatActivity() {
         if (id == null) {
             Toast.makeText(
                 this,
-                "That ID does not look right — it should be like K7X2-9QPD",
+                R.string.id_invalid,
                 Toast.LENGTH_LONG
             ).show()
             return false
         }
         if (id == Identity.myId(this)) {
-            Toast.makeText(this, "That is your own ID", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, R.string.id_own, Toast.LENGTH_SHORT).show()
             return false
         }
         Store.upsertContact(this, id, rawName.trim())
         refresh()
-        Toast.makeText(this, "Contact added", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, R.string.contact_added, Toast.LENGTH_SHORT).show()
         return true
     }
 
@@ -1091,9 +1095,6 @@ class MainActivity : AppCompatActivity() {
     ) : RecyclerView.Adapter<ContactsAdapter.Holder>() {
 
         private var rows: List<ChatRow> = emptyList()
-        private val timeFormat = SimpleDateFormat("h:mm a", Locale.getDefault())
-        private val dayFormat = SimpleDateFormat("EEEE", Locale.getDefault())
-        private val dateFormat = SimpleDateFormat("M/d/yy", Locale.getDefault())
 
         fun submit(list: List<ChatRow>) {
             rows = list
@@ -1122,19 +1123,19 @@ class MainActivity : AppCompatActivity() {
             when {
                 row.searchSnippet != null -> {
                     holder.preview.text = row.searchSnippet
-                    holder.time.text = last?.let { formatListTime(it.timestamp) } ?: ""
+                    holder.time.text = last?.let { formatListTime(holder.itemView.context, it.timestamp) } ?: ""
                 }
                 contact?.blocked == true -> {
-                    holder.preview.text = "Blocked"
+                    holder.preview.text = holder.itemView.context.getString(R.string.blocked)
                     holder.time.text = ""
                 }
                 group?.left == true -> {
-                    holder.preview.text = "You left this group"
-                    holder.time.text = last?.let { formatListTime(it.timestamp) } ?: ""
+                    holder.preview.text = holder.itemView.context.getString(R.string.you_left_group)
+                    holder.time.text = last?.let { formatListTime(holder.itemView.context, it.timestamp) } ?: ""
                 }
                 last == null -> {
                     holder.preview.text = when {
-                        group != null -> "${group.members.size} members"
+                        group != null -> holder.itemView.context.getString(R.string.members_count, group.members.size)
                         contact != null -> contact.about.ifBlank {
                             Identity.format(contact.id)
                         }
@@ -1143,17 +1144,17 @@ class MainActivity : AppCompatActivity() {
                     holder.time.text = ""
                 }
                 last.deleted -> {
-                    holder.preview.text = "This message was deleted"
-                    holder.time.text = formatListTime(last.timestamp)
+                    holder.preview.text = holder.itemView.context.getString(R.string.deleted_message)
+                    holder.time.text = formatListTime(holder.itemView.context, last.timestamp)
                 }
                 else -> {
                     holder.preview.text = when {
-                        last.outgoing -> "You: ${last.text}"
+                        last.outgoing -> holder.itemView.context.getString(R.string.you_prefix, last.text)
                         group != null && last.senderName.isNotBlank() ->
                             "${last.senderName}: ${last.text}"
                         else -> last.text
                     }
-                    holder.time.text = formatListTime(last.timestamp)
+                    holder.time.text = formatListTime(holder.itemView.context, last.timestamp)
                 }
             }
 
@@ -1177,7 +1178,11 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        private fun formatListTime(timestamp: Long): String {
+        private fun formatListTime(context: Context, timestamp: Long): String {
+            val locale = Settings.locale(context)
+            val timeFormat = SimpleDateFormat("h:mm a", locale)
+            val dayFormat = SimpleDateFormat("EEEE", locale)
+            val dateFormat = SimpleDateFormat("M/d/yy", locale)
             val then = Calendar.getInstance().apply { timeInMillis = timestamp }
             val now = Calendar.getInstance()
             fun sameDay(a: Calendar, b: Calendar) =
@@ -1185,7 +1190,7 @@ class MainActivity : AppCompatActivity() {
                     a.get(Calendar.DAY_OF_YEAR) == b.get(Calendar.DAY_OF_YEAR)
             if (sameDay(then, now)) return timeFormat.format(Date(timestamp))
             val yesterday = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
-            if (sameDay(then, yesterday)) return "Yesterday"
+            if (sameDay(then, yesterday)) return context.getString(R.string.yesterday)
             val weekAgo = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -7) }
             return if (then.after(weekAgo)) dayFormat.format(Date(timestamp))
             else dateFormat.format(Date(timestamp))

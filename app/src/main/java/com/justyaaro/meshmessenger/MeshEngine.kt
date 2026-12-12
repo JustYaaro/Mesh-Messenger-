@@ -84,8 +84,18 @@ object MeshEngine {
     /** UI refresh hooks (activities register while visible). */
     val listeners = CopyOnWriteArrayList<() -> Unit>()
 
-    var statusText: String = "Mesh not started"
-        private set
+    private var statusRes: Int = R.string.mesh_not_started
+    private var statusArg: Int? = null
+
+    /** Mesh status in the chosen app language. */
+    val statusText: String
+        get() {
+            val context = appContext ?: return "Mesh not started"
+            val localized = Settings.wrap(context)
+            val arg = statusArg
+            return if (arg != null) localized.getString(statusRes, arg)
+            else localized.getString(statusRes)
+        }
 
     private var appContext: Context? = null
     private var myId: String = ""
@@ -159,17 +169,17 @@ object MeshEngine {
     // ------------------------------------------------------------------ setup
 
     fun start(context: Context) {
-        appContext = context.applicationContext
+        appContext = Settings.wrap(context.applicationContext)
         myId = Identity.myId(context)
         val manager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
         adapter = manager?.adapter
         val bt = adapter
         when {
-            bt == null -> setStatus("This phone has no Bluetooth — Mesh Messenger cannot work.")
+            bt == null -> setStatus(R.string.status_no_bluetooth)
             !hasBlePermissions(context) ->
-                setStatus("Bluetooth permission needed — tap the button below to allow it.")
+                setStatus(R.string.status_permission)
             !bt.isEnabled ->
-                setStatus("Bluetooth is off — turn it on so messages can travel.")
+                setStatus(R.string.status_bt_off)
             else -> {
                 scanner = bt.bluetoothLeScanner
                 advertiser = bt.bluetoothLeAdvertiser
@@ -178,7 +188,7 @@ object MeshEngine {
                 startScanning()
                 scheduleRetries()
                 if (scanning) {
-                    setStatus("Mesh active — listening for nearby Mesh Messenger phones.")
+                    setStatus(R.string.status_active)
                 }
             }
         }
@@ -556,7 +566,7 @@ object MeshEngine {
             if (status == ADVERTISE_SUCCESS) {
                 advertisingSet = set
             } else {
-                setStatus("Could not start broadcasting (error $status).")
+                setStatus(R.string.status_broadcast_error, status)
             }
         }
 
@@ -567,7 +577,7 @@ object MeshEngine {
 
     private val legacyAdvertiseCallback = object : AdvertiseCallback() {
         override fun onStartFailure(errorCode: Int) {
-            setStatus("Could not start broadcasting (error $errorCode).")
+            setStatus(R.string.status_broadcast_error, errorCode)
         }
     }
 
@@ -611,9 +621,9 @@ object MeshEngine {
                 adv.startAdvertising(settings, data, legacyAdvertiseCallback)
             }
         } catch (e: SecurityException) {
-            setStatus("Bluetooth permission needed — tap the button below to allow it.")
+            setStatus(R.string.status_permission)
         } catch (e: IllegalStateException) {
-            setStatus("Bluetooth is off — turn it on so messages can travel.")
+            setStatus(R.string.status_bt_off)
         }
     }
 
@@ -633,7 +643,7 @@ object MeshEngine {
     private fun startScanning() {
         if (scanning) return
         val bleScanner = scanner ?: run {
-            setStatus("Bluetooth LE scanning is not available on this phone.")
+            setStatus(R.string.status_scan_unavailable)
             return
         }
         // Only wake up for advertisements carrying our magic byte.
@@ -657,9 +667,9 @@ object MeshEngine {
             bleScanner.startScan(listOf(filter), settings, scanCallback)
             scanning = true
         } catch (e: SecurityException) {
-            setStatus("Bluetooth permission needed — tap the button below to allow it.")
+            setStatus(R.string.status_permission)
         } catch (e: IllegalStateException) {
-            setStatus("Bluetooth is off — turn it on so messages can travel.")
+            setStatus(R.string.status_bt_off)
         }
     }
 
@@ -672,7 +682,7 @@ object MeshEngine {
 
         override fun onScanFailed(errorCode: Int) {
             scanning = false
-            setStatus("Bluetooth scanning failed (error $errorCode).")
+            setStatus(R.string.status_scan_failed, errorCode)
         }
     }
 
@@ -807,7 +817,7 @@ object MeshEngine {
                     context,
                     Group(
                         id = f[0],
-                        name = f[1].ifBlank { "Group" },
+                        name = f[1].ifBlank { context.getString(R.string.group_default) },
                         creatorId = f[2],
                         members = members,
                         keyB64 = f[4],
@@ -1002,7 +1012,7 @@ object MeshEngine {
         val manager =
             context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         manager.createNotificationChannel(
-            NotificationChannel("messages", "Messages", NotificationManager.IMPORTANCE_HIGH)
+            NotificationChannel("messages", Settings.wrap(context).getString(R.string.notif_channel_messages), NotificationManager.IMPORTANCE_HIGH)
         )
         val senderName = Store.contact(context, senderId)?.displayName()
             ?: Identity.format(senderId)
@@ -1024,7 +1034,7 @@ object MeshEngine {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val notification = NotificationCompat.Builder(context, "messages")
-            .setSmallIcon(android.R.drawable.stat_notify_chat)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(group?.name ?: senderName)
             .setContentText(
                 if (group != null) {
@@ -1038,8 +1048,8 @@ object MeshEngine {
             .build()
         manager.notify(chatKey.hashCode(), notification)
         val summary = NotificationCompat.Builder(context, "messages")
-            .setSmallIcon(android.R.drawable.stat_notify_chat)
-            .setContentTitle("Mesh Messenger")
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(context.getString(R.string.app_name))
             .setGroup("mesh_messages")
             .setGroupSummary(true)
             .setAutoCancel(true)
@@ -1047,9 +1057,10 @@ object MeshEngine {
         manager.notify(2, summary)
     }
 
-    private fun setStatus(text: String) {
-        if (statusText != text) {
-            statusText = text
+    private fun setStatus(resId: Int, arg: Int? = null) {
+        if (statusRes != resId || statusArg != arg) {
+            statusRes = resId
+            statusArg = arg
             notifyListeners()
         }
     }

@@ -52,6 +52,10 @@ class ChatActivity : AppCompatActivity() {
 
     private val refreshListener: () -> Unit = { refresh() }
 
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(Settings.wrap(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         Settings.applyAppearance(this)
         super.onCreate(savedInstanceState)
@@ -123,9 +127,9 @@ class ChatActivity : AppCompatActivity() {
             Avatar.bind(findViewById(R.id.chatAvatar), group.name, group.id)
             val typingName = MeshEngine.groupTypingName(group.id)
             subtitle.text = when {
-                group.left -> "You left this group"
-                typingName != null -> "$typingName is typing…"
-                else -> "${group.members.size} members · tap for info"
+                group.left -> getString(R.string.you_left_group)
+                typingName != null -> getString(R.string.name_typing, typingName)
+                else -> getString(R.string.members_tap_info, group.members.size)
             }
             updateBanner()
             return
@@ -137,8 +141,8 @@ class ChatActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.chatTitle).text = name
         Avatar.bind(findViewById(R.id.chatAvatar), name, contactId)
         subtitle.text = when {
-            contact?.blocked == true -> "Blocked"
-            MeshEngine.isTyping(contactId) -> "typing…"
+            contact?.blocked == true -> getString(R.string.blocked)
+            MeshEngine.isTyping(contactId) -> getString(R.string.typing)
             !contact?.about.isNullOrBlank() -> contact!!.about
             else -> Identity.format(contactId)
         }
@@ -151,25 +155,29 @@ class ChatActivity : AppCompatActivity() {
         val group = group()
         val text = when {
             group != null && group.keyB64.isNotBlank() ->
-                "🔒 Group messages are end-to-end encrypted"
+                getString(R.string.group_encrypted_banner)
             group != null ->
-                "Waiting for the group key — messages can't be sent yet"
+                getString(R.string.waiting_group_key_banner)
             else -> {
                 val contact = Store.contact(this, contactId)
                 when {
                     !contact?.securityNotice.isNullOrBlank() ->
-                        "⚠️ ${contact!!.securityNotice}"
+                        "⚠️ " + localizedNotice(contact!!)
                     Crypto.hasKeyFor(this, contactId) ->
-                        "🔒 Messages are end-to-end encrypted"
+                        getString(R.string.encrypted_banner)
                     else ->
-                        "Not yet encrypted — waiting for their key. " +
-                            "Stay near each other or add by QR code."
+                        getString(R.string.not_encrypted_banner)
                 }
             }
         }
         banner.text = text
         banner.visibility = View.VISIBLE
     }
+
+    /** Stored notice is a marker (or legacy English); show localized. */
+    private fun localizedNotice(contact: Contact): String =
+        if (contact.securityNotice.isBlank()) ""
+        else getString(R.string.security_notice)
 
     private fun showInfo() {
         val group = group()
@@ -181,29 +189,24 @@ class ChatActivity : AppCompatActivity() {
         val name = contact?.displayName() ?: Identity.format(contactId)
         val safety = Crypto.safetyNumber(this, contactId)
         val body = buildString {
-            append("Mesh ID: ${Identity.format(contactId)}\n")
-            if (!contact?.about.isNullOrBlank()) append("About: ${contact!!.about}\n")
+            append(getString(R.string.mesh_id_line, Identity.format(contactId)) + "\n")
+            if (!contact?.about.isNullOrBlank()) append(getString(R.string.about_line, contact!!.about) + "\n")
             append("\n")
             if (safety != null) {
-                append("🔒 End-to-end encrypted.\n\nSafety number:\n$safety\n\n")
-                append("Compare this number with $name in person or on a ")
-                append("call — if it matches on both phones, nobody is ")
-                append("intercepting your messages.")
+                append(getString(R.string.safety_info, safety, name))
             } else {
-                append("Not yet encrypted: we don't hold $name's key yet. ")
-                append("It arrives automatically when their profile reaches ")
-                append("this phone, or instantly by scanning their QR code.")
+                append(getString(R.string.not_encrypted_info, name))
             }
             if (!contact?.securityNotice.isNullOrBlank()) {
-                append("\n\n⚠️ ${contact!!.securityNotice}")
+                append("\n\n⚠️ " + localizedNotice(contact!!))
             }
         }
         val builder = AlertDialog.Builder(this)
             .setTitle(name)
             .setMessage(body)
-            .setPositiveButton("OK", null)
+            .setPositiveButton(R.string.ok, null)
         if (!contact?.securityNotice.isNullOrBlank()) {
-            builder.setNeutralButton("Dismiss warning") { _, _ ->
+            builder.setNeutralButton(R.string.dismiss_warning) { _, _ ->
                 Store.clearSecurityNotice(this, contactId)
                 refresh()
             }
@@ -216,42 +219,41 @@ class ChatActivity : AppCompatActivity() {
         val isCreator = group.creatorId == myId
         val memberLines = group.members.joinToString("\n") { memberId ->
             val label = when {
-                memberId == myId -> "You"
+                memberId == myId -> getString(R.string.you)
                 else -> Store.contact(this, memberId)?.displayName()
                     ?: Identity.format(memberId)
             }
             val pending = Store.hasPendingInvite(this, memberId, group.id)
             "• $label (${Identity.format(memberId)})" +
-                (if (memberId == group.creatorId) " · creator" else "") +
-                (if (pending) " · invite waiting for their key" else "")
+                (if (memberId == group.creatorId) getString(R.string.creator_suffix) else "") +
+                (if (pending) getString(R.string.invite_waiting_suffix) else "")
         }
         val actions = mutableListOf<String>()
         if (isCreator && !group.left) {
-            actions += "Add member"
-            actions += "Remove member"
-            actions += "Rename group"
+            actions += getString(R.string.add_member)
+            actions += getString(R.string.remove_member)
+            actions += getString(R.string.rename_group)
         }
-        if (!group.left) actions += "Leave group"
+        if (!group.left) actions += getString(R.string.leave_group)
         AlertDialog.Builder(this)
             .setTitle(group.name)
             .setMessage(
-                "${group.members.size} members\n\n$memberLines\n\n" +
+                getString(R.string.members_count, group.members.size) + "\n\n$memberLines\n\n" +
                     if (group.keyB64.isNotBlank()) {
-                        "🔒 Group messages are end-to-end encrypted with a " +
-                            "shared group key. Removing a member rotates the key."
+                        getString(R.string.group_info_encrypted)
                     } else {
-                        "Waiting for the group key from the creator."
+                        getString(R.string.waiting_group_key_creator)
                     }
             )
             .setItems(actions.toTypedArray()) { _, which ->
                 when (actions[which]) {
-                    "Add member" -> addGroupMember(group)
-                    "Remove member" -> removeGroupMember(group)
-                    "Rename group" -> renameGroup(group)
-                    "Leave group" -> leaveGroup(group)
+                    getString(R.string.add_member) -> addGroupMember(group)
+                    getString(R.string.remove_member) -> removeGroupMember(group)
+                    getString(R.string.rename_group) -> renameGroup(group)
+                    getString(R.string.leave_group) -> leaveGroup(group)
                 }
             }
-            .setNegativeButton("Close", null)
+            .setNegativeButton(R.string.close, null)
             .show()
     }
 
@@ -259,11 +261,11 @@ class ChatActivity : AppCompatActivity() {
         val candidates = Store.contacts(this)
             .filter { !it.blocked && it.id !in group.members }
         if (candidates.isEmpty()) {
-            Toast.makeText(this, "No contacts left to add", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, R.string.no_contacts_to_add, Toast.LENGTH_SHORT).show()
             return
         }
         AlertDialog.Builder(this)
-            .setTitle("Add member")
+            .setTitle(R.string.add_member)
             .setItems(candidates.map { it.displayName() }.toTypedArray()) { _, which ->
                 val member = candidates[which]
                 val updated = group.copy(members = group.members + member.id)
@@ -276,8 +278,8 @@ class ChatActivity : AppCompatActivity() {
                 }
                 Toast.makeText(
                     this,
-                    if (sent) "${member.displayName()} invited"
-                    else "Invite queued — waiting for ${member.displayName()}'s key",
+                    if (sent) getString(R.string.member_invited, member.displayName())
+                    else getString(R.string.invite_queued, member.displayName()),
                     Toast.LENGTH_LONG
                 ).show()
                 refresh()
@@ -293,7 +295,7 @@ class ChatActivity : AppCompatActivity() {
             Store.contact(this, it)?.displayName() ?: Identity.format(it)
         }
         AlertDialog.Builder(this)
-            .setTitle("Remove member")
+            .setTitle(R.string.remove_member)
             .setItems(labels.toTypedArray()) { _, which ->
                 val removedId = candidates[which]
                 // Rotate the group key so the removed member can't read
@@ -307,7 +309,7 @@ class ChatActivity : AppCompatActivity() {
                 updated.members.forEach {
                     MeshEngine.sendGroupUpdate(updated, "remove", it, includeKey = true)
                 }
-                Toast.makeText(this, "Member removed, group key rotated", Toast.LENGTH_SHORT)
+                Toast.makeText(this, R.string.member_removed, Toast.LENGTH_SHORT)
                     .show()
                 refresh()
             }
@@ -320,9 +322,9 @@ class ChatActivity : AppCompatActivity() {
             setPadding(48, 32, 48, 32)
         }
         AlertDialog.Builder(this)
-            .setTitle("Rename group")
+            .setTitle(R.string.rename_group)
             .setView(input)
-            .setPositiveButton("Save") { _, _ ->
+            .setPositiveButton(R.string.save) { _, _ ->
                 val name = input.text.toString().trim()
                 if (name.isEmpty()) return@setPositiveButton
                 val updated = group.copy(name = name)
@@ -332,7 +334,7 @@ class ChatActivity : AppCompatActivity() {
                 }
                 refresh()
             }
-            .setNegativeButton("Cancel", null)
+            .setNegativeButton(R.string.cancel, null)
             .show()
     }
 
@@ -343,7 +345,7 @@ class ChatActivity : AppCompatActivity() {
         group.members.forEach {
             if (it != myId) MeshEngine.sendGroupUpdate(updated, "leave", it)
         }
-        Toast.makeText(this, "You left ${group.name}", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, getString(R.string.you_left_named, group.name), Toast.LENGTH_SHORT).show()
         finish()
     }
 
@@ -422,7 +424,7 @@ class ChatActivity : AppCompatActivity() {
         val onAir: Boolean
         if (group != null) {
             if (group.left) {
-                Toast.makeText(this, "You left this group", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, R.string.you_left_group, Toast.LENGTH_SHORT).show()
                 return
             }
             val envelope = MeshEngine.sendToGroup(group, payload, packetId)
@@ -430,8 +432,8 @@ class ChatActivity : AppCompatActivity() {
                 Toast.makeText(
                     this,
                     if (group.keyB64.isBlank()) {
-                        "Waiting for the group key — can't send yet"
-                    } else "Message too long for Bluetooth broadcast",
+                        getString(R.string.waiting_group_key_send)
+                    } else getString(R.string.message_too_long),
                     Toast.LENGTH_LONG
                 ).show()
                 return
@@ -467,8 +469,7 @@ class ChatActivity : AppCompatActivity() {
     private fun toastTooLong() {
         Toast.makeText(
             this,
-            "Message too long for this phone's Bluetooth broadcast " +
-                "(max about ${MeshEngine.maxMessageChars()} characters).",
+            getString(R.string.message_too_long_max, MeshEngine.maxMessageChars()),
             Toast.LENGTH_LONG
         ).show()
     }
@@ -489,27 +490,27 @@ class ChatActivity : AppCompatActivity() {
 
         val actions = mutableListOf<String>()
         if (!message.deleted) {
-            actions += "Reply"
-            actions += "Copy"
-            actions += "Forward"
-            if (message.outgoing) actions += "Edit"
+            actions += getString(R.string.reply)
+            actions += getString(R.string.copy)
+            actions += getString(R.string.forward)
+            if (message.outgoing) actions += getString(R.string.edit)
         }
-        actions += "Delete for me"
-        if (message.outgoing && !message.deleted) actions += "Delete for everyone"
+        actions += getString(R.string.delete_for_me)
+        if (message.outgoing && !message.deleted) actions += getString(R.string.delete_for_everyone)
 
         val dialog = AlertDialog.Builder(this)
             .setView(container)
             .setItems(actions.toTypedArray()) { _, which ->
                 when (actions[which]) {
-                    "Reply" -> startReply(message)
-                    "Copy" -> copyText(message.text)
-                    "Forward" -> forward(message)
-                    "Edit" -> startEdit(message)
-                    "Delete for me" -> {
+                    getString(R.string.reply) -> startReply(message)
+                    getString(R.string.copy) -> copyText(message.text)
+                    getString(R.string.forward) -> forward(message)
+                    getString(R.string.edit) -> startEdit(message)
+                    getString(R.string.delete_for_me) -> {
                         Store.removeMessage(this, chatKey, message.uid)
                         refresh()
                     }
-                    "Delete for everyone" -> deleteForEveryone(message)
+                    getString(R.string.delete_for_everyone) -> deleteForEveryone(message)
                 }
             }
             .create()
@@ -558,7 +559,7 @@ class ChatActivity : AppCompatActivity() {
         editing = null
         val bar = findViewById<View>(R.id.replyBar)
         bar.visibility = View.VISIBLE
-        findViewById<TextView>(R.id.replyBarText).text = "Replying to: ${message.text}"
+        findViewById<TextView>(R.id.replyBarText).text = getString(R.string.replying_to, message.text)
         messageInput.requestFocus()
     }
 
@@ -567,7 +568,7 @@ class ChatActivity : AppCompatActivity() {
         replyingTo = null
         val bar = findViewById<View>(R.id.replyBar)
         bar.visibility = View.VISIBLE
-        findViewById<TextView>(R.id.replyBarText).text = "Editing message"
+        findViewById<TextView>(R.id.replyBarText).text = getString(R.string.editing_message)
         messageInput.setText(message.text)
         messageInput.setSelection(messageInput.text.length)
         messageInput.requestFocus()
@@ -590,18 +591,18 @@ class ChatActivity : AppCompatActivity() {
     private fun copyText(text: String) {
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText("message", text))
-        Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, R.string.copied, Toast.LENGTH_SHORT).show()
     }
 
     private fun forward(message: ChatMessage) {
         val contacts = Store.contacts(this).filter { !it.blocked }
         if (contacts.isEmpty()) {
-            Toast.makeText(this, "No contacts to forward to", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, R.string.no_contacts_forward, Toast.LENGTH_SHORT).show()
             return
         }
         val names = contacts.map { it.displayName() }.toTypedArray()
         AlertDialog.Builder(this)
-            .setTitle("Forward to")
+            .setTitle(R.string.forward_to)
             .setItems(names) { _, which ->
                 val target = contacts[which]
                 val (uid, packetId) = Wire.newUid(Identity.myId(this))
@@ -621,7 +622,7 @@ class ChatActivity : AppCompatActivity() {
                 )
                 Toast.makeText(
                     this,
-                    "Forwarded to ${target.displayName()}",
+                    getString(R.string.forwarded_to, target.displayName()),
                     Toast.LENGTH_SHORT
                 ).show()
             }
@@ -636,9 +637,6 @@ class ChatActivity : AppCompatActivity() {
 
         private var messages: List<ChatMessage> = emptyList()
         private val seenUids = HashSet<String>()
-        private val timeFormat = SimpleDateFormat("h:mm a", Locale.getDefault())
-        private val dayTimeFormat = SimpleDateFormat("EEE h:mm a", Locale.getDefault())
-        private val dateTimeFormat = SimpleDateFormat("MMM d, h:mm a", Locale.getDefault())
 
         fun submit(list: List<ChatMessage>) {
             messages = list
@@ -664,7 +662,7 @@ class ChatActivity : AppCompatActivity() {
                 message.timestamp - previous.timestamp > 15 * 60 * 1000L
             if (showTime) {
                 holder.dateChip.visibility = View.VISIBLE
-                holder.dateChip.text = formatTimeLabel(message.timestamp)
+                holder.dateChip.text = formatTimeLabel(holder.itemView.context, message.timestamp)
             } else {
                 holder.dateChip.visibility = View.GONE
             }
@@ -708,8 +706,8 @@ class ChatActivity : AppCompatActivity() {
             }
 
             holder.text.text = when {
-                message.deleted -> "This message was deleted"
-                message.edited -> message.text + "  (edited)"
+                message.deleted -> holder.itemView.context.getString(R.string.deleted_message)
+                message.edited -> message.text + holder.itemView.context.getString(R.string.edited_suffix)
                 else -> message.text
             }
             holder.text.setTypeface(
@@ -749,11 +747,11 @@ class ChatActivity : AppCompatActivity() {
                 holder.status.visibility = View.VISIBLE
                 holder.status.text = when {
                     message.ackedBy.isNotEmpty() ->
-                        "Delivered to ${message.ackedBy.size}"
-                    message.status == MsgStatus.WAITING -> "Waiting to deliver…"
-                    message.status == MsgStatus.DELIVERED -> "Delivered"
-                    message.status == MsgStatus.READ -> "Read"
-                    else -> "Sent"
+                        holder.itemView.context.getString(R.string.delivered_to, message.ackedBy.size)
+                    message.status == MsgStatus.WAITING -> holder.itemView.context.getString(R.string.waiting_deliver)
+                    message.status == MsgStatus.DELIVERED -> holder.itemView.context.getString(R.string.delivered)
+                    message.status == MsgStatus.READ -> holder.itemView.context.getString(R.string.read)
+                    else -> holder.itemView.context.getString(R.string.sent)
                 }
             } else {
                 holder.status.visibility = View.GONE
@@ -782,20 +780,26 @@ class ChatActivity : AppCompatActivity() {
                 ca.get(Calendar.DAY_OF_YEAR) == cb.get(Calendar.DAY_OF_YEAR)
         }
 
-        private fun formatTimeLabel(timestamp: Long): String {
+        private fun formatTimeLabel(context: Context, timestamp: Long): String {
+            val locale = Settings.locale(context)
+            val timeFormat = SimpleDateFormat("h:mm a", locale)
             val now = System.currentTimeMillis()
             if (isSameDay(timestamp, now)) {
-                return "Today ${timeFormat.format(Date(timestamp))}"
+                return context.getString(
+                    R.string.today_time, timeFormat.format(Date(timestamp))
+                )
             }
             val yesterday = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
             if (isSameDay(timestamp, yesterday.timeInMillis)) {
-                return "Yesterday ${timeFormat.format(Date(timestamp))}"
+                return context.getString(
+                    R.string.yesterday_time, timeFormat.format(Date(timestamp))
+                )
             }
             val weekAgo = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -7) }
             return if (timestamp > weekAgo.timeInMillis) {
-                dayTimeFormat.format(Date(timestamp))
+                SimpleDateFormat("EEE h:mm a", locale).format(Date(timestamp))
             } else {
-                dateTimeFormat.format(Date(timestamp))
+                SimpleDateFormat("MMM d, h:mm a", locale).format(Date(timestamp))
             }
         }
 

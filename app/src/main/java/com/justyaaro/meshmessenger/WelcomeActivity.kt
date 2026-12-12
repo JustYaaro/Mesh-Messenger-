@@ -1,5 +1,6 @@
 package com.justyaaro.meshmessenger
 
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.widget.Button
@@ -10,6 +11,10 @@ import androidx.appcompat.app.AppCompatActivity
  * welcome_seen flag keeps it from appearing again.
  */
 class WelcomeActivity : AppCompatActivity() {
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(Settings.wrap(newBase))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
