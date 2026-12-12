@@ -5,29 +5,30 @@ import android.graphics.drawable.GradientDrawable
 import android.widget.TextView
 
 /**
- * WhatsApp-style initial avatars: a colored circle with the first letter of
- * the display name. The color is derived from the Mesh ID, so the same
- * person always gets the same color on every phone.
+ * iOS-style initial avatars: a soft gradient circle with the first letter
+ * of the display name. The gradient is derived from the Mesh ID, so the
+ * same person always gets the same colors on every phone.
  */
 object Avatar {
 
-    private val PALETTE = intArrayOf(
-        0xFF0E7C86.toInt(), // mesh teal
-        0xFF128C7E.toInt(), // deep green
-        0xFF6A5ACD.toInt(), // slate purple
-        0xFFB85450.toInt(), // muted red
-        0xFF2E7D32.toInt(), // green
-        0xFFEF6C00.toInt(), // orange
-        0xFF5E35B1.toInt(), // violet
-        0xFF00838F.toInt(), // cyan dark
-        0xFFAD1457.toInt(), // pink dark
-        0xFF4E342E.toInt()  // brown
+    // (start, end) gradient pairs in the iOS system-color family.
+    private val GRADIENTS = arrayOf(
+        intArrayOf(0xFF5AC8FA.toInt(), 0xFF007AFF.toInt()), // blue
+        intArrayOf(0xFF63E6BE.toInt(), 0xFF0E9F6E.toInt()), // mint/green
+        intArrayOf(0xFFFFC46B.toInt(), 0xFFFF9500.toInt()), // orange
+        intArrayOf(0xFFFF8FA3.toInt(), 0xFFFF2D55.toInt()), // pink/red
+        intArrayOf(0xFFC39BFF.toInt(), 0xFFAF52DE.toInt()), // purple
+        intArrayOf(0xFF7DE3FC.toInt(), 0xFF32ADE6.toInt()), // sky
+        intArrayOf(0xFFA3E635.toInt(), 0xFF34C759.toInt()), // green
+        intArrayOf(0xFFFDA4AF.toInt(), 0xFFFB7185.toInt()), // rose
+        intArrayOf(0xFF93C5FD.toInt(), 0xFF5856D6.toInt()), // indigo
+        intArrayOf(0xFFFCD34D.toInt(), 0xFFF59E0B.toInt())  // amber
     )
 
-    fun colorFor(id: String): Int {
+    private fun gradientFor(id: String): IntArray {
         var hash = 0
         for (c in id) hash = hash * 31 + c.code
-        return PALETTE[Math.abs(hash) % PALETTE.size]
+        return GRADIENTS[Math.abs(hash) % GRADIENTS.size]
     }
 
     /** Turns [view] into a circular avatar showing the initial of [name]. */
@@ -36,9 +37,8 @@ object Avatar {
             ?.uppercaseChar()?.toString() ?: "?"
         view.text = initial
         view.setTextColor(Color.WHITE)
-        view.background = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(colorFor(id))
-        }
+        view.background = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR, gradientFor(id)
+        ).apply { shape = GradientDrawable.OVAL }
     }
 }

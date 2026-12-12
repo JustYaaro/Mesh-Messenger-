@@ -1,7 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.MeshMessenger" parent="Theme.Material3.DayNight.NoActionBar">
-        <item name="colorPrimary">@color/mesh_teal</item>
-        <item name="colorPrimaryDark">@color/mesh_teal_dark</item>
+        <item name="colorPrimary">@color/ios_blue</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="android:windowBackground">@color/ios_bg</item>
+        <item name="android:statusBarColor">@color/ios_nav_bg</item>
+        <item name="android:navigationBarColor">@color/ios_nav_bg</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:fontFamily">sans-serif</item>
     </style>
 </resources>

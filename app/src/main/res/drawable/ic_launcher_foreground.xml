@@ -1,21 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Simple mesh: three nodes connected by lines, drawn in white. -->
+<!-- Mesh: three nodes connected by lines, white on blue gradient. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <path
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="4"
-        android:pathData="M54,34 L34,72 M54,34 L74,72 M34,72 L74,72" />
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M54,26 a8,8 0 1,0 0.1,0 Z" />
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M34,64 a8,8 0 1,0 0.1,0 Z" />
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M74,64 a8,8 0 1,0 0.1,0 Z" />
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="5"
+        android:strokeLineCap="round"
+        android:pathData="M54,36 L35,71 M54,36 L73,71 M35,71 L73,71" />
+    <path android:fillColor="#FFFFFF" android:pathData="M54,27 a9,9 0 1,0 0.1,0 Z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M35,62 a9,9 0 1,0 0.1,0 Z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M73,62 a9,9 0 1,0 0.1,0 Z" />
 </vector>

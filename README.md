@@ -9,13 +9,16 @@ can travel.
 The app does not even declare the `INTERNET` permission: it cannot use the
 internet if it wanted to.
 
-## App flow (v1.1)
+## App flow (v2.0 — iOS-style UI)
 
-First launch shows a welcome page, then profile setup: pick a display name
-and see your Mesh ID (copy/share it from there). After that the app opens
-to a WhatsApp-style chat list — tap your avatar in the top bar anytime to
-open your profile, tap **+** to add a contact by ID. Existing installs keep
-their ID, contacts and messages; the welcome page is only for new phones.
+First launch shows an iOS-style welcome page, then profile setup: pick a
+display name and see your Mesh ID (copy/share it from there). After that
+the app opens to an iMessage-style Messages list with search and a bottom
+tab bar — **Chats** and **Profile**. Tap the compose icon to add a contact
+by ID; the Profile tab shows your display name, Mesh ID and mesh status in
+Settings-style grouped cards. Light and dark mode follow the phone.
+Existing installs keep their ID, contacts and messages; the welcome page
+is only for new phones.
 
 ## How IDs work
 

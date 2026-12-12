@@ -6,25 +6,39 @@
     <string name="save">Save</string>
     <string name="copy_id">Copy ID</string>
     <string name="share_id">Share ID</string>
-    <string name="add_contact_title">Add contact</string>
-    <string name="contact_id_hint">Contact ID (e.g. K7X2-9QPD)</string>
-    <string name="contact_name_hint">Contact name</string>
+    <string name="add_contact_title">Add Contact</string>
+    <string name="contact_id_hint">Mesh ID (e.g. K7X2-9QPD)</string>
+    <string name="contact_name_hint">Name</string>
     <string name="add">Add</string>
-    <string name="contacts_title">Contacts</string>
-    <string name="no_contacts">No chats yet.\n\nTap the + button and add someone by their Mesh ID. Both phones need Mesh Messenger installed and Bluetooth switched on — messages travel phone-to-phone, no internet needed.</string>
+    <string name="contacts_title">Messages</string>
+    <string name="search_hint">Search</string>
+    <string name="no_contacts_title">No Messages</string>
+    <string name="no_contacts">Tap the compose button and add someone by their Mesh ID. Both phones need Mesh Messenger installed and Bluetooth switched on — messages travel phone-to-phone, no internet needed.</string>
+    <string name="no_results">No results</string>
     <string name="honest_note">Mesh Messenger works only when other Mesh Messenger phones are nearby — there is no internet and no server. Messages hop phone-to-phone, so the more people nearby have the app, the further messages can travel. Bluetooth must stay on.</string>
     <string name="message_hint">Message</string>
     <string name="send">Send</string>
     <string name="service_title">Mesh Messenger is active</string>
     <string name="service_text">Listening for nearby Mesh Messenger phones</string>
+    <string name="tab_chats">Chats</string>
+    <string name="tab_profile">Profile</string>
+    <string name="grant_permission">Allow Bluetooth Permission</string>
 
-    <string name="welcome_tagline">Messaging without internet.\nNo server. No sign-up.</string>
-    <string name="welcome_points">📡  Messages hop phone-to-phone over Bluetooth\n\n🪪  Your Mesh ID is your address — share it so people can reach you\n\n🌐  Works when the internet is down, as long as Mesh phones are nearby</string>
+    <string name="welcome_tagline">Messaging without internet. No server. No sign-up.</string>
+    <string name="welcome_feature1_title">Works offline</string>
+    <string name="welcome_feature1_desc">Messages hop phone-to-phone over Bluetooth — no internet, Wi-Fi or hotspot.</string>
+    <string name="welcome_feature2_title">Your ID is your address</string>
+    <string name="welcome_feature2_desc">This phone creates its own Mesh ID. Share it so people can reach you.</string>
+    <string name="welcome_feature3_title">No account, no server</string>
+    <string name="welcome_feature3_desc">Nothing to register and nowhere for messages to be stored but your phone.</string>
     <string name="welcome_honest">Mesh Messenger needs other Mesh Messenger phones nearby and Bluetooth on. The more people around you have it, the further messages travel.</string>
     <string name="get_started">Get Started</string>
 
     <string name="profile_title">Profile</string>
+    <string name="setup_title">Set Up Profile</string>
     <string name="display_name_label">DISPLAY NAME</string>
     <string name="my_mesh_id_label">MY MESH ID</string>
+    <string name="status_label">MESH STATUS</string>
     <string name="id_never_changes">This ID never changes. It is how people reach you.</string>
+    <string name="continue_label">Continue</string>
 </resources>

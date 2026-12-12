@@ -1,13 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="mesh_teal">#0E7C86</color>
-    <color name="mesh_teal_dark">#0A5A62</color>
-    <color name="mesh_green">#128C7E</color>
-    <color name="ic_launcher_background">#0E7C86</color>
-    <color name="chat_bg">#ECE5DD</color>
-    <color name="bubble_out">#D9FDD3</color>
-    <color name="bubble_in">#FFFFFF</color>
-    <color name="date_chip_bg">#FFFFFF</color>
-    <color name="id_card_bg">#E6F4F5</color>
-    <color name="muted_text">#667781</color>
+    <!-- iOS system palette (light) -->
+    <color name="ios_blue">#007AFF</color>
+    <color name="ios_blue_pressed">#0062CC</color>
+    <color name="ios_green">#34C759</color>
+    <color name="ios_red">#FF3B30</color>
+    <color name="ios_orange">#FF9500</color>
+    <color name="ios_purple">#AF52DE</color>
+    <color name="ios_teal">#5AC8FA</color>
+    <color name="ios_bg">#FFFFFF</color>
+    <color name="ios_grouped_bg">#F2F2F7</color>
+    <color name="ios_card">#FFFFFF</color>
+    <color name="ios_label">#000000</color>
+    <color name="ios_secondary_label">#8E8E93</color>
+    <color name="ios_tertiary_label">#C7C7CC</color>
+    <color name="ios_separator">#C6C6C8</color>
+    <color name="ios_fill">#E9E9EB</color>
+    <color name="ios_search_bg">#E9E9EB</color>
+    <color name="ios_nav_bg">#F2FFFFFF</color>
+    <color name="ios_bubble_out">#007AFF</color>
+    <color name="ios_bubble_in">#E9E9EB</color>
+    <color name="ios_bubble_in_text">#000000</color>
+    <color name="ic_launcher_background">#0A84FF</color>
 </resources>
