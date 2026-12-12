@@ -564,8 +564,9 @@
         <View
             android:id="@+id/tabCapsule"
             android:layout_width="72dp"
-            android:layout_height="52dp"
-            android:layout_gravity="center_vertical"
+            android:layout_height="54dp"
+            android:layout_gravity="top|left"
+            android:layout_marginTop="6dp"
             android:background="@drawable/bg_tab_capsule" />
 
         <LinearLayout
@@ -578,7 +579,7 @@
         <LinearLayout
             android:id="@+id/tabChats"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
+            android:layout_height="match_parent"
             android:layout_weight="1"
             android:clickable="true"
             android:focusable="true"
@@ -604,7 +605,7 @@
         <LinearLayout
             android:id="@+id/tabProfile"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
+            android:layout_height="match_parent"
             android:layout_weight="1"
             android:clickable="true"
             android:focusable="true"
@@ -629,7 +630,7 @@
         <LinearLayout
             android:id="@+id/tabNearby"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
+            android:layout_height="match_parent"
             android:layout_weight="1"
             android:clickable="true"
             android:focusable="true"
@@ -655,7 +656,7 @@
         <LinearLayout
             android:id="@+id/tabSettings"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
+            android:layout_height="match_parent"
             android:layout_weight="1"
             android:clickable="true"
             android:focusable="true"

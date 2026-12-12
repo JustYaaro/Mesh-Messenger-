@@ -12,9 +12,11 @@ import android.os.Build
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageButton
@@ -57,6 +59,8 @@ class MainActivity : AppCompatActivity() {
 
     private var allRows: List<ChatRow> = emptyList()
     private var selectedTab = 0 // 0 chats, 1 profile, 2 nearby, 3 settings
+    private var capsuleLayoutHooked = false
+    private var capsulePositioned = false
     private var showArchived = false
 
     private val photoLauncher =
@@ -209,18 +213,49 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** Slides the glass capsule behind the selected tab (Liquid Glass). */
+    /**
+     * Slides the glass capsule behind the selected tab (Liquid Glass).
+     * Geometry comes from the actual laid-out tab bounds: the capsule is
+     * inset 6dp top/bottom inside the bar and 2dp inside the tab segment,
+     * so icon+label (centered in the full-height tab) sit centered in it.
+     */
     private fun slideTabCapsule(tab: Int) {
         val bar = findViewById<View>(R.id.tabBar)
+        if (!capsuleLayoutHooked) {
+            capsuleLayoutHooked = true
+            // Rotation / resize / font-scale change: snap, don't animate.
+            bar.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, orr, ob ->
+                if (r - l != orr - ol || b - t != ob - ot) {
+                    positionTabCapsule(selectedTab, animate = false)
+                }
+            }
+        }
+        positionTabCapsule(tab, animate = true)
+    }
+
+    private fun positionTabCapsule(tab: Int, animate: Boolean) {
+        val bar = findViewById<View>(R.id.tabBar)
         val capsule = findViewById<View>(R.id.tabCapsule)
+        val tabView = findViewById<View>(
+            listOf(R.id.tabChats, R.id.tabProfile, R.id.tabNearby, R.id.tabSettings)[tab]
+        )
         bar.post {
-            val segment = (bar.width - dp(12)) / 4f
-            if (segment <= 0f) return@post
-            val params = capsule.layoutParams
-            params.width = (segment - dp(4)).toInt()
+            if (bar.width == 0 || bar.height == 0 || tabView.width == 0) return@post
+            val insetV = dp(6)
+            val insetH = dp(2)
+            val params = capsule.layoutParams as FrameLayout.LayoutParams
+            params.width = tabView.width - insetH * 2
+            params.height = bar.height - insetV * 2
+            params.gravity = Gravity.TOP or Gravity.LEFT
+            params.topMargin = insetV
+            params.leftMargin = 0
+            params.marginStart = 0
             capsule.layoutParams = params
-            val target = dp(6) + tab * segment + dp(2)
-            if (capsule.translationX == 0f && tab != 0) {
+            // Tab bounds are relative to the inner row; add its offset.
+            val row = tabView.parent as View
+            val target = (row.left + tabView.left + insetH).toFloat()
+            if (!animate || !capsulePositioned) {
+                capsule.animate().cancel()
                 capsule.translationX = target
             } else {
                 capsule.animate().translationX(target).setDuration(380)
@@ -228,6 +263,7 @@ class MainActivity : AppCompatActivity() {
                         android.view.animation.OvershootInterpolator(1.4f)
                     ).start()
             }
+            capsulePositioned = true
         }
     }
 
