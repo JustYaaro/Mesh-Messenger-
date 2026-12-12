@@ -11,8 +11,26 @@ android {
         applicationId = "com.justyaaro.meshmessenger"
         minSdk = 26
         targetSdk = 34
-        versionCode = 3
-        versionName = "2.0"
+        // CI passes VERSION_CODE (workflow run number + offset) so every
+        // build is newer than the last and installs as an update.
+        versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 3
+        versionName = System.getenv("VERSION_NAME") ?: "2.0"
+    }
+
+    // Permanent release signing key, supplied by CI from GitHub secrets.
+    // Same signature on every build = new APK installs over the old app
+    // as an update, keeping the Mesh ID, contacts and messages.
+    signingConfigs {
+        create("release") {
+            val keystorePath = System.getenv("MESH_KEYSTORE_PATH")
+            if (!keystorePath.isNullOrBlank()) {
+                storeFile = file(keystorePath)
+                storePassword = System.getenv("MESH_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("MESH_KEY_ALIAS") ?: "mesh"
+                keyPassword = System.getenv("MESH_KEY_PASSWORD")
+                storeType = "PKCS12"
+            }
+        }
     }
 
     buildTypes {
@@ -22,6 +40,9 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            if (!System.getenv("MESH_KEYSTORE_PATH").isNullOrBlank()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 
