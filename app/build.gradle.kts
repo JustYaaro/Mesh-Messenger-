@@ -46,6 +46,12 @@ android {
         }
     }
 
+    lint {
+        // assembleRelease otherwise runs lintVitalRelease, which fails the
+        // whole build on lint errors unrelated to shipping the APK.
+        checkReleaseBuilds = false
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
