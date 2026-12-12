@@ -28,12 +28,25 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Build debug APK
-        run: gradle assembleDebug --stacktrace
+      - name: Decode signing keystore
+        env:
+          MESH_KEYSTORE_BASE64: ${{ secrets.MESH_KEYSTORE_BASE64 }}
+        run: echo "$MESH_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/mesh-release.p12"
+
+      - name: Build signed release APK
+        env:
+          MESH_KEYSTORE_PATH: ${{ runner.temp }}/mesh-release.p12
+          MESH_KEYSTORE_PASSWORD: ${{ secrets.MESH_KEYSTORE_PASSWORD }}
+          MESH_KEY_ALIAS: ${{ secrets.MESH_KEY_ALIAS }}
+          MESH_KEY_PASSWORD: ${{ secrets.MESH_KEY_PASSWORD }}
+          VERSION_CODE: ${{ github.run_number }}
+        run: |
+          export VERSION_CODE=$((VERSION_CODE + 100))
+          gradle assembleRelease --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: MeshMessenger-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: MeshMessenger-apk
+          path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
