@@ -46,14 +46,40 @@ import java.util.concurrent.CopyOnWriteArrayList
 object MeshEngine {
 
     private const val COMPANY_ID = 0xFFFF
-    private const val ROTATE_MS = 700L          // airtime per fragment
-    private const val BROADCAST_MS = 30_000L    // how long a packet stays in rotation
+    // Airtime per fragment in the rotation. Was 700ms round-robin through
+    // the whole queue — the single biggest cause of slow delivery. With a
+    // 100ms advertising interval, 120ms gives each fragment roughly one
+    // full advertisement event before the next fragment takes the air.
+    private const val ROTATE_FAST_MS = 120L
+    private const val ROTATE_BALANCED_MS = 300L
+    private const val ROTATE_LEGACY_MS = 250L   // legacy adv must stop/restart per fragment
+    // How long a packet stays in rotation, by priority (see below).
+    // Shorter windows for low-value packets keep the queue clear so real
+    // messages are never stuck behind stale typing/profile traffic.
+    private const val BROADCAST_ACK_MS = 10_000L
+    private const val BROADCAST_OWN_MS = 25_000L
+    private const val BROADCAST_RELAY_MS = 15_000L
+    private const val BROADCAST_PROFILE_MS = 12_000L
+    private const val BROADCAST_TYPING_MS = 4_000L
+
+    // Airtime priority: lower airs first. Acks first (they stop the other
+    // phone retrying), then our own messages, then relays, then profile
+    // and typing which must never block a message.
+    private const val PRIO_ACK = 0
+    private const val PRIO_OWN = 1
+    private const val PRIO_RELAY = 2
+    private const val PRIO_PROFILE = 3
+    private const val PRIO_TYPING = 4
     // Short enough that store-and-forward retries (every ~2 min, same packet
     // id) are reprocessed and re-acked, long enough to stop relay loops.
     private const val SEEN_TTL_MS = 90_000L
     private const val REASSEMBLY_TTL_MS = 5 * 60_000L
     private const val LEGACY_PAYLOAD = 8        // 24-byte adv data - 16-byte header
-    private const val MAX_EXTENDED_PAYLOAD = 120
+    // 220 payload + 16 header + ~4 advertisement structure stays under
+    // the 251-byte size every extended-advertising stack handles, while
+    // nearly doubling the old 120-byte fragments (fewer fragments =
+    // fewer rotation slots = faster long/encrypted messages).
+    private const val MAX_EXTENDED_PAYLOAD = 220
 
     /** UI refresh hooks (activities register while visible). */
     val listeners = CopyOnWriteArrayList<() -> Unit>()
@@ -73,10 +99,30 @@ object MeshEngine {
     private val handler = Handler(Looper.getMainLooper())
     private val lock = Any()
 
-    private data class Queued(val bytes: ByteArray, val expiresAt: Long)
+    private class Queued(
+        val bytes: ByteArray,
+        val expiresAt: Long,
+        val priority: Int,
+        val key: String,
+        val enqueuedAt: Long
+    ) {
+        var airCount = 0
+        var lastAiredAt = 0L
+    }
     private val queue = mutableListOf<Queued>()
-    private var queuePointer = 0
     private var rotating = false
+
+    /** In-memory throttle so markHeard JSON work happens at most /30s/sender. */
+    private val heardCache = HashMap<String, Long>()
+
+    private fun fastMode(): Boolean =
+        appContext?.let { Settings.fastMode(it) } ?: true
+
+    private fun rotateMs(): Long = when {
+        maxPayload() <= LEGACY_PAYLOAD -> ROTATE_LEGACY_MS
+        fastMode() -> ROTATE_FAST_MS
+        else -> ROTATE_BALANCED_MS
+    }
 
     // Dedupe: "sender|messageId|chunk" -> first-seen time. Without this,
     // relayed packets would bounce around the mesh forever.
@@ -206,13 +252,31 @@ object MeshEngine {
         }
         val packets = Packet.fragment(myId, recipientId, wirePayload, maxPayload(), fixedPacketId)
             ?: return false
-        val expiresAt = System.currentTimeMillis() + BROADCAST_MS
+        val (priority, windowMs, keyBase) = when (parsed?.type) {
+            Wire.TYPE_ACK, Wire.TYPE_READ ->
+                Triple(PRIO_ACK, BROADCAST_ACK_MS, "ack|$recipientId|${payload.hashCode()}")
+            Wire.TYPE_TYPING ->
+                Triple(PRIO_TYPING, BROADCAST_TYPING_MS, "typing|$recipientId")
+            Wire.TYPE_PROFILE ->
+                Triple(PRIO_PROFILE, BROADCAST_PROFILE_MS, "profile|$recipientId")
+            else ->
+                Triple(PRIO_OWN, BROADCAST_OWN_MS, "own|$recipientId|${payloadDigest(payload)}")
+        }
+        val now = System.currentTimeMillis()
         synchronized(lock) {
             // Mark our own chunks as seen so relays of them coming back
             // around the mesh are ignored instead of re-relayed by us.
             for (packet in packets) {
-                seen[seenKey(packet)] = System.currentTimeMillis()
-                queue.add(Queued(packet.encode(), expiresAt))
+                seen[seenKey(packet)] = now
+                // Same key replaces the queued copy instead of duplicating
+                // it: retries, repeated typing and profile refreshes take
+                // one queue slot, not many.
+                enqueueLocked(
+                    Queued(
+                        packet.encode(), now + windowMs, priority,
+                        "$keyBase|${packet.chunkIndex}", now
+                    )
+                )
             }
         }
         ensureRotating()
@@ -333,10 +397,22 @@ object MeshEngine {
         val runnable = object : Runnable {
             override fun run() {
                 retryPending()
-                handler.postDelayed(this, 120_000L)
+                handler.postDelayed(this, 15_000L)
             }
         }
-        handler.postDelayed(runnable, 20_000L)
+        handler.postDelayed(runnable, 15_000L)
+    }
+
+    /**
+     * Fast retries while the conversation is live, backing off to save
+     * battery when the recipient is simply not around. Was a flat ~2 min,
+     * which made a single lost ack feel like a stuck message.
+     */
+    private fun retryIntervalMs(messageAgeMs: Long): Long = when {
+        messageAgeMs < 60_000L -> 15_000L
+        messageAgeMs < 5 * 60_000L -> 30_000L
+        messageAgeMs < 30 * 60_000L -> 60_000L
+        else -> 180_000L
     }
 
     private fun retryPending() {
@@ -344,10 +420,13 @@ object MeshEngine {
         val now = System.currentTimeMillis()
         for ((contactId, message) in Store.pendingOutgoing(context)) {
             val last = lastRetryAt[message.uid] ?: 0L
-            if (now - last < 110_000L) continue
+            if (now - last < retryIntervalMs(now - message.timestamp)) continue
             lastRetryAt[message.uid] = now
-            val packetId = message.uid.substringAfterLast(':').toIntOrNull()
-            if (sendPayload(contactId, message.payload, packetId)) {
+            // Fresh packet id on retry (the message uid inside the payload
+            // is unchanged, so the receiver dedupes the message itself but
+            // still re-acks). Reusing the old packet id meant the
+            // receiver's 90s dedupe swallowed the retry without an ack.
+            if (sendPayload(contactId, message.payload, null)) {
                 if (message.status == MsgStatus.WAITING) {
                     val chatKey = if (Store.group(context, contactId) != null) {
                         "G:$contactId"
@@ -361,11 +440,38 @@ object MeshEngine {
     }
 
     private fun enqueueRelay(packet: Packet) {
-        val expiresAt = System.currentTimeMillis() + BROADCAST_MS
+        val now = System.currentTimeMillis()
         synchronized(lock) {
-            queue.add(Queued(packet.encode(), expiresAt))
+            enqueueLocked(
+                Queued(
+                    packet.encode(), now + BROADCAST_RELAY_MS, PRIO_RELAY,
+                    "relay|${packet.senderId}|${packet.messageId}|${packet.chunkIndex}",
+                    now
+                )
+            )
         }
         ensureRotating()
+    }
+
+    /** Caller holds [lock]. Same-key entries replace; queue is capped. */
+    private fun enqueueLocked(entry: Queued) {
+        queue.removeAll { it.key == entry.key }
+        if (queue.size >= 240) {
+            // Drop the least valuable stale traffic first.
+            val victim = queue.maxWithOrNull(
+                compareBy<Queued> { it.priority }.thenBy { -it.enqueuedAt }
+            )
+            if (victim != null && victim.priority >= entry.priority) {
+                queue.remove(victim)
+            } else return
+        }
+        queue.add(entry)
+    }
+
+    private fun payloadDigest(payload: String): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(payload.toByteArray(Charsets.UTF_8))
+        return digest.take(8).joinToString("") { "%02x".format(it) }
     }
 
     private fun ensureRotating() {
@@ -380,8 +486,12 @@ object MeshEngine {
 
     /**
      * Advertisement rotation: a BLE advertisement carries one payload at a
-     * time, so queued fragments take turns on air, round-robin, until each
-     * has had ~30 seconds of airtime for nearby phones to hear it.
+     * time, so queued fragments take turns on air. Scheduling rules:
+     *  1. A fragment that has never aired goes first (by priority), so a
+     *     just-sent message is on air within a slot or two instead of
+     *     waiting behind every repeat already in the queue.
+     *  2. Repeats are chosen by priority with aging, so relays and even
+     *     typing eventually air, but never ahead of a fresh message/ack.
      */
     private val rotateRunnable = object : Runnable {
         override fun run() {
@@ -393,9 +503,20 @@ object MeshEngine {
                     rotating = false
                     next = null
                 } else {
-                    if (queuePointer >= queue.size) queuePointer = 0
-                    next = queue[queuePointer].bytes
-                    queuePointer++
+                    val fresh = queue.filter { it.airCount == 0 }
+                    val pick = if (fresh.isNotEmpty()) {
+                        fresh.minWithOrNull(
+                            compareBy<Queued> { it.priority }.thenBy { it.enqueuedAt }
+                        )
+                    } else {
+                        queue.minByOrNull { entry ->
+                            entry.priority * 3_000L -
+                                minOf(now - entry.lastAiredAt, 6_000L)
+                        }
+                    }
+                    pick!!.airCount++
+                    pick.lastAiredAt = now
+                    next = pick.bytes
                 }
             }
             if (next == null) {
@@ -403,7 +524,24 @@ object MeshEngine {
                 return
             }
             advertise(next)
-            handler.postDelayed(this, ROTATE_MS)
+            handler.postDelayed(this, rotateMs())
+        }
+    }
+
+    /** Re-apply scan/advertise speed after the Fast mode setting changes. */
+    fun applySpeedMode() {
+        try {
+            scanner?.stopScan(scanCallback)
+        } catch (e: Exception) {
+            // Bluetooth may be off; startScanning reports status.
+        }
+        scanning = false
+        stopAdvertising()
+        if (adapter?.isEnabled == true && appContext?.let { hasBlePermissions(it) } == true) {
+            startScanning()
+        }
+        synchronized(lock) {
+            if (queue.isNotEmpty()) ensureRotating()
         }
     }
 
@@ -449,7 +587,13 @@ object MeshEngine {
                     val params = AdvertisingSetParameters.Builder()
                         .setLegacyMode(false)
                         .setConnectable(false)
-                        .setInterval(AdvertisingSetParameters.INTERVAL_MEDIUM)
+                        // INTERVAL_MIN (100ms) in Fast mode vs MEDIUM
+                        // (250ms): 2.5x as many chances per second for a
+                        // nearby phone to hear each fragment.
+                        .setInterval(
+                            if (fastMode()) AdvertisingSetParameters.INTERVAL_MIN
+                            else AdvertisingSetParameters.INTERVAL_MEDIUM
+                        )
                         .setTxPowerLevel(AdvertisingSetParameters.TX_POWER_HIGH)
                         .build()
                     adv.startAdvertisingSet(params, data, null, null, null, advertisingSetCallback)
@@ -501,7 +645,11 @@ object MeshEngine {
             )
             .build()
         val settings = ScanSettings.Builder()
-            .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
+            .setScanMode(
+                if (fastMode()) ScanSettings.SCAN_MODE_LOW_LATENCY
+                else ScanSettings.SCAN_MODE_BALANCED
+            )
+            .setMatchMode(ScanSettings.MATCH_MODE_AGGRESSIVE)
             .setLegacy(false) // receive both legacy and extended advertisements
             .setReportDelay(0)
             .build()
@@ -530,12 +678,19 @@ object MeshEngine {
 
     private fun handlePacket(packet: Packet) {
         if (packet.senderId == myId) return // our own packet coming back around
-        appContext?.let { Store.markHeard(it, packet.senderId) }
+        // Dedupe FIRST: the same fragment is heard many times per second,
+        // and the old order ran JSON parsing (markHeard, group lookup) on
+        // every single hearing before discarding duplicates.
         synchronized(lock) {
             val key = seenKey(packet)
             if (seen.containsKey(key)) return // already handled; dedupe stops loops
             seen[key] = System.currentTimeMillis()
             pruneSeen()
+        }
+        val nowMs = System.currentTimeMillis()
+        if (nowMs - (heardCache[packet.senderId] ?: 0L) >= 30_000L) {
+            heardCache[packet.senderId] = nowMs
+            appContext?.let { Store.markHeard(it, packet.senderId) }
         }
         val context = appContext
         val group = context?.let { Store.group(it, packet.recipientId) }
@@ -791,6 +946,10 @@ object MeshEngine {
         replyToText: String
     ) {
         val isNewContact = Store.contact(context, senderId) == null
+        // Ack immediately, before any storage work, so the sender sees
+        // Delivered (and stops retrying) as fast as the radio allows.
+        // Always ack, even duplicates from retries.
+        sendPayload(senderId, Wire.ack(uid, groupId ?: ""), null)
         Store.ensureContact(context, senderId)
         val chatKey = if (groupId != null) "G:$groupId" else senderId
         val added = Store.addMessage(
@@ -812,8 +971,6 @@ object MeshEngine {
                 } else ""
             )
         )
-        // Always ack (even duplicates from retries) so the sender can stop.
-        sendPayload(senderId, Wire.ack(uid, groupId ?: ""), null)
         if (isNewContact) sendProfile(senderId)
         if (!added) return
         if (openChatId == chatKey) {

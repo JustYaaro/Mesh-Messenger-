@@ -589,6 +589,19 @@ class MainActivity : AppCompatActivity() {
             "Typing indicator", Settings.typingIndicator(this)
         ) { Settings.setTypingIndicator(this, it) })
 
+        container.addView(sectionLabel("SPEED"))
+        container.addView(switchRow(
+            "Fast mode", Settings.fastMode(this)
+        ) {
+            Settings.setFastMode(this, it)
+            MeshEngine.applySpeedMode()
+        })
+        container.addView(secondaryText(
+            "Fast mode keeps the Bluetooth radio at full speed so messages " +
+                "arrive in about a second. It uses more battery. Turn it " +
+                "off for Balanced mode if battery matters more than speed."
+        ))
+
         container.addView(sectionLabel("APPEARANCE"))
         val appearanceNames = listOf("System", "Light", "Dark")
         container.addView(actionRow(

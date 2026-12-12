@@ -115,3 +115,15 @@ long-term private key were extracted, past messages to that contact could
 be decrypted. **Metadata is visible** to relay phones (sender/recipient
 Mesh IDs, timing, size); only content is encrypted. Profile packets
 (name, about, public key) are plaintext by design.
+
+## Speed (v4.1)
+
+Fast mode (Settings → Speed, **on by default**) keeps the radio at full
+speed: 100ms advertising interval, low-latency aggressive scanning, and a
+priority airtime queue — acks and fresh messages air first (120ms per
+fragment), relays next, profile/typing last and never blocking a message.
+Fragments grew from 120 to 220 payload bytes on extended-advertising
+phones, so long/encrypted messages need far fewer fragments. Undelivered
+messages retry after 15s/30s/60s (backing off to 3 min) instead of a flat
+2 minutes. Trade-off: Fast mode uses noticeably more battery; turn it off
+for Balanced mode (250ms advertising, balanced scanning, 300ms rotation).

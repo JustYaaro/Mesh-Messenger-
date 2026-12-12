@@ -28,6 +28,17 @@ object Settings {
     fun setTypingIndicator(context: Context, value: Boolean) =
         prefs(context).edit().putBoolean("typing", value).apply()
 
+    /**
+     * Fast mode (default ON): low-latency scanning + fastest advertising
+     * so messages land in about a second. Uses more battery. OFF is
+     * Balanced: slower radio settings that sip power.
+     */
+    fun fastMode(context: Context): Boolean =
+        prefs(context).getBoolean("fast_mode", true)
+
+    fun setFastMode(context: Context, value: Boolean) =
+        prefs(context).edit().putBoolean("fast_mode", value).apply()
+
     /** 0 = system, 1 = light, 2 = dark. */
     fun appearance(context: Context): Int = prefs(context).getInt("appearance", 0)
 
