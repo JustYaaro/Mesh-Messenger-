@@ -123,7 +123,8 @@ class MainActivity : SecureActivity() {
         emptyState = findViewById(R.id.emptyState)
         emptyContactsText = findViewById(R.id.emptyContactsText)
         searchInput = findViewById(R.id.searchInput)
-        searchInput.hint = getString(R.string.search_filters_hint)
+        // WhatsApp-clean hint; from:/type:/after: filters still work.
+        searchInput.hint = getString(R.string.search_hint)
         chatsPane = findViewById(R.id.chatsPane)
         profilePane = findViewById(R.id.profilePane)
         nearbyPane = findViewById(R.id.nearbyPane)
@@ -160,8 +161,8 @@ class MainActivity : SecureActivity() {
                 android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
                 topMargin = dp(10)
-                marginStart = dp(16)
-                marginEnd = dp(16)
+                marginStart = dp(12)
+                marginEnd = dp(12)
             }
         }
         val chipsRow = android.widget.LinearLayout(this).apply {
@@ -169,7 +170,7 @@ class MainActivity : SecureActivity() {
             tag = "filterChipsRow"
         }
         chipsScroll.addView(chipsRow)
-        (chatsPane as android.widget.LinearLayout).addView(chipsScroll, 4)
+        (chatsPane as android.widget.LinearLayout).addView(chipsScroll, 3)
 
         contactsAdapter = ContactsAdapter(
             onClick = { row, view -> openChat(row.chatKey(), view) },
@@ -2247,11 +2248,12 @@ class MainActivity : SecureActivity() {
             val contact = row.contact
             val group = row.group
             Avatar.bind(holder.avatar, row.title(), row.chatId())
-            holder.name.text = (if (row.pinned()) "📌 " else "") +
-                (if (group != null) "👥 " else "") +
-                (if (row.channel != null) "📢 " else "") +
-                row.title() +
-                if (row.muted()) " 🔕" else ""
+            holder.name.text = row.title()
+            val indicators = (if (row.muted()) "🔕" else "") +
+                (if (row.pinned()) "📌" else "")
+            holder.indicators.text = indicators
+            holder.indicators.visibility =
+                if (indicators.isEmpty()) View.GONE else View.VISIBLE
 
             val last = row.lastMessage
             when {
@@ -2328,10 +2330,8 @@ class MainActivity : SecureActivity() {
                                 Settings.locale(holder.itemView.context)
                             ).format(Date(last.scheduledAt))
                         )
-                        last.outgoing -> holder.itemView.context.getString(
-                            R.string.you_prefix, preview
-                        )
-                        group != null && last.senderName.isNotBlank() ->
+                        group != null && last.senderName.isNotBlank() &&
+                            !last.outgoing ->
                             "${last.senderName}: $preview"
                         else -> preview
                     }
@@ -2339,17 +2339,64 @@ class MainActivity : SecureActivity() {
                 }
             }
 
-            // iOS unread style: blue dot + darker preview text.
-            holder.unread.visibility =
-                if (row.unread > 0) View.VISIBLE else View.INVISIBLE
+            // WhatsApp-style unread: green count badge, green time,
+            // bold preview. Glass row material unchanged.
             val ctx = holder.itemView.context
+            if (row.unread > 0) {
+                holder.unread.text =
+                    if (row.unread > 99) "99+" else row.unread.toString()
+                holder.unread.visibility = View.VISIBLE
+            } else {
+                holder.unread.visibility = View.GONE
+            }
+            holder.time.setTextColor(
+                ContextCompat.getColor(
+                    ctx,
+                    if (row.unread > 0) R.color.ios_green
+                    else R.color.ios_secondary_label
+                )
+            )
+            holder.time.setTypeface(
+                null, if (row.unread > 0) Typeface.BOLD else Typeface.NORMAL
+            )
             holder.preview.setTextColor(
                 ContextCompat.getColor(
                     ctx,
-                    if (row.unread > 0) R.color.ios_label else R.color.ios_secondary_label
+                    when {
+                        row.draft.isNotBlank() &&
+                            row.searchSnippet == null -> R.color.ios_green
+                        row.unread > 0 -> R.color.ios_label
+                        else -> R.color.ios_secondary_label
+                    }
                 )
             )
+            holder.preview.setTypeface(
+                null, if (row.unread > 0) Typeface.BOLD else Typeface.NORMAL
+            )
             holder.name.setTypeface(null, Typeface.BOLD)
+            // Delivery ticks before the preview, like WhatsApp:
+            // clock = waiting, one tick = sent, two = delivered,
+            // two blue = read.
+            val showTicks = last != null && last.outgoing &&
+                !last.deleted && row.draft.isBlank() &&
+                row.searchSnippet == null
+            if (showTicks) {
+                holder.ticks.text = when (last!!.status) {
+                    MsgStatus.WAITING -> "◷"
+                    MsgStatus.SENT -> "✓"
+                    else -> "✓✓"
+                }
+                holder.ticks.setTextColor(
+                    ContextCompat.getColor(
+                        ctx,
+                        if (last.status >= MsgStatus.READ) R.color.ios_blue
+                        else R.color.ios_secondary_label
+                    )
+                )
+                holder.ticks.visibility = View.VISIBLE
+            } else {
+                holder.ticks.visibility = View.GONE
+            }
 
             Glass.pressable(holder.itemView, 0.98f)
             holder.itemView.setOnClickListener { onClick(row, holder.itemView) }
@@ -2392,7 +2439,10 @@ class MainActivity : SecureActivity() {
             val name: TextView = view.findViewById(R.id.contactName)
             val preview: TextView = view.findViewById(R.id.contactPreview)
             val time: TextView = view.findViewById(R.id.contactTime)
-            val unread: View = view.findViewById(R.id.contactUnread)
+            val unread: TextView = view.findViewById(R.id.contactUnread)
+            val ticks: TextView = view.findViewById(R.id.contactTicks)
+            val indicators: TextView =
+                view.findViewById(R.id.contactIndicators)
         }
     }
 }
