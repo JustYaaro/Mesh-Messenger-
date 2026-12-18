@@ -554,6 +554,17 @@ class MainActivity : AppCompatActivity() {
         container.addView(secondaryText(
             getString(R.string.nearby_desc)
         ))
+        container.addView(secondaryText(
+            getString(
+                R.string.mesh_stats,
+                MeshEngine.neighbourCount(),
+                MeshEngine.carriedCount(),
+                getString(
+                    if (MeshEngine.wifiAwareActive()) R.string.wifi_radio_on
+                    else R.string.wifi_radio_off
+                )
+            )
+        ))
         val heard = Store.heard(this)
             .filterKeys { it != Identity.myId(this) }
             .entries.sortedByDescending { it.value }
@@ -675,6 +686,16 @@ class MainActivity : AppCompatActivity() {
         })
         container.addView(secondaryText(
             getString(R.string.fast_mode_desc)
+        ))
+        container.addView(switchRow(
+            getString(R.string.wifi_aware), Settings.wifiAware(this)
+        ) {
+            Settings.setWifiAware(this, it)
+            MeshEngine.applyWifiAwareSetting()
+            if (it) requestNeededPermissions()
+        })
+        container.addView(secondaryText(
+            getString(R.string.wifi_aware_desc)
         ))
 
         container.addView(sectionLabel(getString(R.string.language)))
@@ -1063,6 +1084,18 @@ class MainActivity : AppCompatActivity() {
         }
         if (Build.VERSION.SDK_INT >= 33) {
             needed += Manifest.permission.POST_NOTIFICATIONS
+        }
+        // Wi-Fi Aware second radio, only where hardware + setting allow.
+        if (Settings.wifiAware(this) &&
+            packageManager.hasSystemFeature(
+                android.content.pm.PackageManager.FEATURE_WIFI_AWARE
+            )
+        ) {
+            if (Build.VERSION.SDK_INT >= 33) {
+                needed += Manifest.permission.NEARBY_WIFI_DEVICES
+            } else if (Build.VERSION.SDK_INT >= 31) {
+                needed += Manifest.permission.ACCESS_FINE_LOCATION
+            }
         }
         val missing = needed.filter {
             ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED

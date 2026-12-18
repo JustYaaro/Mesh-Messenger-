@@ -195,6 +195,12 @@ Compare this number with %2$s in person or on a call — if it matches on both p
     <string name="delivered_to">Delivered to %1$d</string>
     <string name="waiting_deliver">Waiting to deliver…</string>
     <string name="delivered">Delivered</string>
+    <string name="delivered_relays">Delivered · via %1$d relay phone(s)</string>
+    <string name="wifi_aware">Wi-Fi radio</string>
+    <string name="wifi_aware_desc">Where the phone supports it, packets also travel over Wi-Fi (Wi-Fi Aware) for longer range and faster delivery through a crowd. No internet is used. Bluetooth mesh always keeps running.</string>
+    <string name="mesh_stats">Nearby mesh phones: %1$d · Carrying %2$d packet(s) for others · Wi-Fi radio %3$s</string>
+    <string name="wifi_radio_on">on</string>
+    <string name="wifi_radio_off">off</string>
     <string name="read">Read</string>
     <string name="sent">Sent</string>
     <string name="setup_subtitle">Pick a display name. Your Mesh ID below is your address — share it so people can message you.</string>

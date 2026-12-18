@@ -49,7 +49,9 @@ data class ChatMessage(
     val senderId: String = "",
     val senderName: String = "",
     /** Group chats: member IDs that acked delivery of this message. */
-    val ackedBy: List<String> = emptyList()
+    val ackedBy: List<String> = emptyList(),
+    /** Relays the delivery ack crossed; -1 = unknown, 0 = direct. */
+    val relayHops: Int = -1
 )
 
 /** A group chat. Messages live under the "G:<id>" key in the messages map. */
@@ -226,7 +228,8 @@ object Store {
                     senderId = obj.optString("senderId", ""),
                     senderName = obj.optString("senderName", ""),
                     ackedBy = obj.optString("ackedBy", "")
-                        .split(",").filter { it.isNotBlank() }
+                        .split(",").filter { it.isNotBlank() },
+                    relayHops = obj.optInt("relayHops", -1)
                 )
             )
         }
@@ -242,6 +245,7 @@ object Store {
         .put("payload", m.payload)
         .put("senderId", m.senderId).put("senderName", m.senderName)
         .put("ackedBy", m.ackedBy.joinToString(","))
+        .put("relayHops", m.relayHops)
 
     @Synchronized
     fun saveMessages(context: Context, contactId: String, list: List<ChatMessage>) {
@@ -319,7 +323,9 @@ object Store {
     /** Outgoing messages still waiting for a delivery ack (store-and-forward). */
     @Synchronized
     fun pendingOutgoing(context: Context): List<Pair<String, ChatMessage>> {
-        val cutoff = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
+        // 72 hours: with store-carry-forward on relay phones, a message
+        // can legitimately take a day or more to find its recipient.
+        val cutoff = System.currentTimeMillis() - 72 * 60 * 60 * 1000L
         val result = mutableListOf<Pair<String, ChatMessage>>()
         for (contact in contacts(context)) {
             if (contact.blocked) continue

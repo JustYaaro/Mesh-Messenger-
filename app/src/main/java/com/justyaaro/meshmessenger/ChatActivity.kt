@@ -749,6 +749,10 @@ class ChatActivity : AppCompatActivity() {
                     message.ackedBy.isNotEmpty() ->
                         holder.itemView.context.getString(R.string.delivered_to, message.ackedBy.size)
                     message.status == MsgStatus.WAITING -> holder.itemView.context.getString(R.string.waiting_deliver)
+                    message.status == MsgStatus.DELIVERED && message.relayHops > 0 ->
+                        holder.itemView.context.getString(
+                            R.string.delivered_relays, message.relayHops
+                        )
                     message.status == MsgStatus.DELIVERED -> holder.itemView.context.getString(R.string.delivered)
                     message.status == MsgStatus.READ -> holder.itemView.context.getString(R.string.read)
                     else -> holder.itemView.context.getString(R.string.sent)

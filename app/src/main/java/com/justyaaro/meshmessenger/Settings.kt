@@ -41,6 +41,17 @@ object Settings {
     fun setFastMode(context: Context, value: Boolean) =
         prefs(context).edit().putBoolean("fast_mode", value).apply()
 
+    /**
+     * Wi-Fi Aware second radio (default ON): where the phone supports it,
+     * packets also travel over Wi-Fi discovery messages — longer range,
+     * faster through a crowd. Bluetooth mesh always keeps running.
+     */
+    fun wifiAware(context: Context): Boolean =
+        prefs(context).getBoolean("wifi_aware", true)
+
+    fun setWifiAware(context: Context, value: Boolean) =
+        prefs(context).edit().putBoolean("wifi_aware", value).apply()
+
     /** 0 = system, 1 = light, 2 = dark. */
     fun appearance(context: Context): Int = prefs(context).getInt("appearance", 0)
 

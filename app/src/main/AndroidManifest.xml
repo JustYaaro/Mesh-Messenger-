@@ -2,10 +2,14 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Bluetooth LE is the only radio the mesh uses. No INTERNET permission:
-         this app cannot use the internet even if it is available. -->
+    <!-- Bluetooth LE + Wi-Fi Aware discovery messages are the radios the
+         mesh uses. No INTERNET permission: this app cannot use the
+         internet even if it is available. Wi-Fi Aware needs no socket. -->
     <uses-feature
         android:name="android.hardware.bluetooth_le"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.wifi.aware"
         android:required="false" />
 
     <!-- Android 11 and below -->
@@ -15,10 +19,6 @@
     <uses-permission
         android:name="android.permission.BLUETOOTH_ADMIN"
         android:maxSdkVersion="30" />
-    <uses-permission
-        android:name="android.permission.ACCESS_FINE_LOCATION"
-        android:maxSdkVersion="30" />
-
     <!-- Android 12+ -->
     <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
     <uses-permission
@@ -26,6 +26,18 @@
         android:usesPermissionFlags="neverForLocation"
         tools:targetApi="31" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+
+    <!-- Wi-Fi Aware second radio. Android 13+: nearby Wi-Fi devices,
+         never for location. Android 12 and below gate it behind fine
+         location instead (declared above with maxSdkVersion 30; the
+         uncapped one below covers 31-32 only when Wi-Fi Aware exists). -->
+    <uses-permission
+        android:name="android.permission.NEARBY_WIFI_DEVICES"
+        android:usesPermissionFlags="neverForLocation"
+        tools:targetApi="33" />
+    <uses-permission
+        android:name="android.permission.ACCESS_FINE_LOCATION"
+        android:maxSdkVersion="32" />
 
     <!-- Android 13+ notification permission (foreground service + messages) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -40,7 +52,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
 
     <application
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"

@@ -154,3 +154,36 @@ phones, so long/encrypted messages need far fewer fragments. Undelivered
 messages retry after 15s/30s/60s (backing off to 3 min) instead of a flat
 2 minutes. Trade-off: Fast mode uses noticeably more battery; turn it off
 for Balanced mode (250ms advertising, balanced scanning, 300ms rotation).
+
+## Core mesh (v6.0 — Phase 1)
+
+- **Wi-Fi Aware second radio.** Where the phone supports it, packets also
+  travel as Wi-Fi Aware (NAN) discovery messages — longer range and faster
+  through a crowd than BLE. No socket is opened and the app still does not
+  declare the `INTERNET` permission; BLE always keeps running as fallback.
+  Toggle: Settings → Wi-Fi radio. (Wi-Fi Direct sockets were rejected for
+  this because Android requires the INTERNET permission for sockets.)
+- **Smart routing.** Relaying is no longer blind flooding. Each phone
+  tracks how many mesh phones are around and how strongly it hears a
+  packet: sparse areas and the weak-signal frontier always relay, packets
+  heading toward a recipient we can hear always relay, and in a dense
+  crowd only a deterministic subset relays (with a small jitter delay), so
+  dozens of phones stop shouting the same fragment at once. Starting TTL
+  adapts too: 8 hops in a sparse mesh, 4 in a dense crowd.
+- **Store-carry-forward.** Relay phones keep packets on disk for 72 hours
+  and re-broadcast them on a backing-off schedule — and immediately when
+  the recipient (or a fresh chain) appears nearby. A message can now be
+  carried in a pocket across town and delivered hours later. A skipped
+  smart-routing relay is therefore only a delay, never a loss. Undelivered
+  outgoing messages likewise retry for 72 hours.
+- **Delivery proof.** Acks keep a fixed TTL, so the sender can show
+  "Delivered · via N relay phone(s)" instead of a bare guess.
+- Backups are disabled (`allowBackup=false`) so chats/keys cannot be
+  extracted through Android backup.
+- IDs, contacts, messages, keys, group keys and the wire format are
+  unchanged: v6.0 installs over v5.3 as an update and still talks to
+  older phones (they simply relay the old way).
+
+Honest limits remain: Wi-Fi Aware needs hardware support and the nearby-
+devices/location permission, and no radio means no message — country-wide
+reach still needs user density.

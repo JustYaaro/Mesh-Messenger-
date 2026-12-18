@@ -81,7 +81,8 @@ data class Packet(
             recipientId: String,
             text: String,
             maxPayload: Int,
-            fixedMessageId: Int? = null
+            fixedMessageId: Int? = null,
+            ttl: Int = DEFAULT_TTL
         ): List<Packet>? {
             val data = text.toByteArray(Charsets.UTF_8)
             val total = maxOf(1, (data.size + maxPayload - 1) / maxPayload)
@@ -91,7 +92,7 @@ data class Packet(
                 val start = index * maxPayload
                 val end = minOf(start + maxPayload, data.size)
                 Packet(
-                    ttl = DEFAULT_TTL,
+                    ttl = ttl.coerceIn(0, 15),
                     messageId = messageId,
                     senderId = senderId,
                     recipientId = recipientId,

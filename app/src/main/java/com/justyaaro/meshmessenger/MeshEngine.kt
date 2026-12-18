@@ -125,6 +125,33 @@ object MeshEngine {
     /** In-memory throttle so markHeard JSON work happens at most /30s/sender. */
     private val heardCache = HashMap<String, Long>()
 
+    // Smart routing state (Phase 1): who is around right now, and how
+    // strongly we hear them. Density + signal decide relay probability,
+    // relay delay and starting TTL (see MeshRouting).
+    private class Neighbour(var lastSeenAt: Long, var rssi: Int)
+    private val neighbours = HashMap<String, Neighbour>()
+
+    /** Distinct mesh phones heard in the last minute. */
+    fun neighbourCount(): Int {
+        val cutoff = System.currentTimeMillis() - 60_000L
+        synchronized(lock) {
+            neighbours.entries.removeAll { it.value.lastSeenAt < cutoff }
+            return neighbours.size
+        }
+    }
+
+    private fun heardRecently(id: String, withinMs: Long = 60_000L): Boolean {
+        val neighbour = synchronized(lock) { neighbours[id] } ?: return false
+        return System.currentTimeMillis() - neighbour.lastSeenAt < withinMs
+    }
+
+    /** Packets this phone is carrying for others (store-carry-forward). */
+    fun carriedCount(): Int =
+        appContext?.let { CarryStore.count(it) } ?: 0
+
+    /** True when the Wi-Fi Aware second radio is up. */
+    fun wifiAwareActive(): Boolean = WifiAwareTransport.active
+
     private fun fastMode(): Boolean =
         appContext?.let { Settings.fastMode(it) } ?: true
 
@@ -187,6 +214,8 @@ object MeshEngine {
                 extendedMaxData = if (extendedSupported) bt.leMaximumAdvertisingDataLength else 0
                 startScanning()
                 scheduleRetries()
+                startWifiAware()
+                flushCarry()
                 if (scanning) {
                     setStatus(R.string.status_active)
                 }
@@ -207,6 +236,26 @@ object MeshEngine {
             // Bluetooth may already be off; nothing to clean up.
         }
         scanning = false
+        WifiAwareTransport.stop()
+    }
+
+    /** Starts/stops the Wi-Fi Aware radio to match the setting. */
+    fun applyWifiAwareSetting() {
+        val context = appContext ?: return
+        if (Settings.wifiAware(context)) startWifiAware()
+        else WifiAwareTransport.stop()
+    }
+
+    private fun startWifiAware() {
+        val context = appContext ?: return
+        if (!Settings.wifiAware(context)) return
+        WifiAwareTransport.start(
+            context, myId,
+            onPacket = { bytes ->
+                Packet.decode(bytes)?.let { handlePacket(it, rssi = -70) }
+            },
+            onPeer = { peerId -> onNeighbourAppeared(peerId, -70) }
+        )
     }
 
     fun hasBlePermissions(context: Context): Boolean {
@@ -260,8 +309,16 @@ object MeshEngine {
                 wirePayload = Wire.encrypted(cipher)
             }
         }
-        val packets = Packet.fragment(myId, recipientId, wirePayload, maxPayload(), fixedPacketId)
-            ?: return false
+        // Acks keep the fixed default TTL so the original sender can read
+        // how many relays the ack crossed from the TTL that comes back.
+        val ttl = if (parsed?.type == Wire.TYPE_ACK || parsed?.type == Wire.TYPE_READ) {
+            Packet.DEFAULT_TTL
+        } else {
+            MeshRouting.initialTtl(neighbourCount(), heardRecently(recipientId))
+        }
+        val packets = Packet.fragment(
+            myId, recipientId, wirePayload, maxPayload(), fixedPacketId, ttl
+        ) ?: return false
         val (priority, windowMs, keyBase) = when (parsed?.type) {
             Wire.TYPE_ACK, Wire.TYPE_READ ->
                 Triple(PRIO_ACK, BROADCAST_ACK_MS, "ack|$recipientId|${payload.hashCode()}")
@@ -290,6 +347,8 @@ object MeshEngine {
             }
         }
         ensureRotating()
+        // Second radio: same packets over Wi-Fi Aware where available.
+        for (packet in packets) WifiAwareTransport.broadcast(packet.encode())
         return true
     }
 
@@ -407,6 +466,7 @@ object MeshEngine {
         val runnable = object : Runnable {
             override fun run() {
                 retryPending()
+                flushCarry()
                 handler.postDelayed(this, 15_000L)
             }
         }
@@ -461,6 +521,57 @@ object MeshEngine {
             )
         }
         ensureRotating()
+        WifiAwareTransport.broadcast(packet.encode())
+    }
+
+    /**
+     * Store-carry-forward: keep this relay packet on disk and re-air it
+     * later (see CarryStore). Called for every packet we relay or skip —
+     * skipping a relay in a dense crowd must never lose the packet.
+     */
+    private fun carry(packet: Packet) {
+        val context = appContext ?: return
+        CarryStore.add(
+            context,
+            "carry|${packet.senderId}|${packet.messageId}|${packet.chunkIndex}",
+            packet.recipientId,
+            packet.encode()
+        )
+    }
+
+    /** Re-broadcasts carried packets that are due (recipient near / backoff). */
+    private fun flushCarry() {
+        val context = appContext ?: return
+        val cutoff = System.currentTimeMillis() - 60_000L
+        val heard = synchronized(lock) {
+            neighbours.filterValues { it.lastSeenAt >= cutoff }.keys.toSet()
+        }
+        val due = CarryStore.due(context, heard)
+        if (due.isEmpty()) return
+        for (entry in due) {
+            val packet = Packet.decode(entry.packetBytes) ?: continue
+            if (packet.senderId == myId) continue
+            enqueueRelay(packet)
+        }
+        CarryStore.markAired(context, due.map { it.key })
+    }
+
+    /**
+     * A mesh phone we have not heard for a while just appeared: hand it
+     * anything we are carrying for it, and refresh profiles with contacts.
+     */
+    private fun onNeighbourAppeared(id: String, rssi: Int) {
+        if (id == myId || id.isBlank()) return
+        val now = System.currentTimeMillis()
+        val isNew = synchronized(lock) {
+            val previous = neighbours[id]
+            neighbours[id] = Neighbour(now, rssi)
+            previous == null || now - previous.lastSeenAt > 5 * 60_000L
+        }
+        if (!isNew) return
+        flushCarry()
+        val context = appContext ?: return
+        if (Store.contact(context, id) != null) sendProfile(id)
     }
 
     /** Caller holds [lock]. Same-key entries replace; queue is capped. */
@@ -677,7 +788,7 @@ object MeshEngine {
         override fun onScanResult(callbackType: Int, result: ScanResult?) {
             val bytes = result?.scanRecord?.getManufacturerSpecificData(COMPANY_ID) ?: return
             val packet = Packet.decode(bytes) ?: return
-            handlePacket(packet)
+            handlePacket(packet, result?.rssi ?: -127)
         }
 
         override fun onScanFailed(errorCode: Int) {
@@ -686,8 +797,9 @@ object MeshEngine {
         }
     }
 
-    private fun handlePacket(packet: Packet) {
+    private fun handlePacket(packet: Packet, rssi: Int = -127) {
         if (packet.senderId == myId) return // our own packet coming back around
+        onNeighbourAppeared(packet.senderId, rssi)
         // Dedupe FIRST: the same fragment is heard many times per second,
         // and the old order ran JSON parsing (markHeard, group lookup) on
         // every single hearing before discarding duplicates.
@@ -709,11 +821,46 @@ object MeshEngine {
             reassemble(packet)
             // Group packets also relay onward so members further away
             // (or behind this phone) still receive them.
-            if (forMyGroup && packet.ttl > 0) enqueueRelay(packet.relayed())
-        } else if (packet.ttl > 0) {
-            // Not for us: pass it on with one hop used up. This relaying is
-            // the mesh — each phone extends the message's reach.
-            enqueueRelay(packet.relayed())
+            if (forMyGroup && packet.ttl > 0) smartRelay(packet, rssi, groupPacket = true)
+        } else {
+            // Not for us. Carry it either way (store-carry-forward), and
+            // relay now if smart routing says this phone should. Even a
+            // TTL-0 packet is worth carrying: the recipient may walk into
+            // our range later and hear it directly from us.
+            if (packet.ttl > 0) {
+                smartRelay(packet, rssi, groupPacket = group != null)
+            } else {
+                carry(packet)
+            }
+        }
+    }
+
+    /**
+     * Relay decision + timing (MeshRouting): always in sparse areas, on
+     * the weak-signal frontier, and toward a recipient we can hear;
+     * probabilistically thinned in a dense crowd so dozens of phones do
+     * not shout the same fragment at once. Either way the packet goes
+     * into the carry store first, so a skipped relay is only a delay.
+     */
+    private fun smartRelay(packet: Packet, rssi: Int, groupPacket: Boolean) {
+        val relayed = packet.relayed()
+        carry(relayed)
+        val key = seenKey(packet)
+        val neighboursNow = neighbourCount()
+        val should = MeshRouting.shouldRelay(
+            packetKey = key,
+            myId = myId,
+            neighbours = neighboursNow,
+            rssi = rssi,
+            recipientNearby = heardRecently(packet.recipientId),
+            groupPacket = groupPacket
+        )
+        if (!should) return
+        val delay = MeshRouting.relayDelayMs(neighboursNow, key, myId)
+        if (delay <= 0L) {
+            enqueueRelay(relayed)
+        } else {
+            handler.postDelayed({ enqueueRelay(relayed) }, delay)
         }
     }
 
@@ -752,7 +899,7 @@ object MeshEngine {
             }
         }
         val payload = completeText ?: return
-        handlePayload(context, packet.senderId, packet.messageId, payload, packet.recipientId)
+        handlePayload(context, packet.senderId, packet.messageId, payload, packet.recipientId, packetTtl = packet.ttl)
     }
 
     private fun handlePayload(
@@ -762,7 +909,8 @@ object MeshEngine {
         payload: String,
         recipientId: String = "",
         groupId: String? = null,
-        groupSenderName: String = ""
+        groupSenderName: String = "",
+        packetTtl: Int = Packet.DEFAULT_TTL
     ) {
         val contact = Store.contact(context, senderId)
         if (contact?.blocked == true) return // blocked: silently drop, no ack
@@ -788,7 +936,7 @@ object MeshEngine {
                     sendProfile(senderId)
                     return
                 }
-                handlePayload(context, senderId, packetMessageId, inner, recipientId)
+                handlePayload(context, senderId, packetMessageId, inner, recipientId, packetTtl = packetTtl)
             }
             Wire.TYPE_GROUP -> {
                 if (f.size < 3) return
@@ -805,7 +953,8 @@ object MeshEngine {
                 }
                 handlePayload(
                     context, senderId, packetMessageId, inner,
-                    recipientId, groupId = f[0], groupSenderName = f[1]
+                    recipientId, groupId = f[0], groupSenderName = f[1],
+                    packetTtl = packetTtl
                 )
             }
             Wire.TYPE_INVITE -> {
@@ -855,10 +1004,14 @@ object MeshEngine {
                         )
                     }
                 } else {
+                    // Acks start at the fixed default TTL, so the TTL that
+                    // arrives tells us how many relays it crossed.
+                    val hops = (Packet.DEFAULT_TTL - packetTtl).coerceAtLeast(0)
                     Store.updateMessage(context, senderId, f[0]) {
-                        if (it.status < MsgStatus.DELIVERED) {
-                            it.copy(status = MsgStatus.DELIVERED)
-                        } else it
+                        it.copy(
+                            status = maxOf(it.status, MsgStatus.DELIVERED),
+                            relayHops = hops
+                        )
                     }
                 }
                 notifyListeners()

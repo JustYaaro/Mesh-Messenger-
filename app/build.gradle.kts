@@ -14,7 +14,7 @@ android {
         // CI passes VERSION_CODE (workflow run number + offset) so every
         // build is newer than the last and installs as an update.
         versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 3
-        versionName = System.getenv("VERSION_NAME") ?: "5.3"
+        versionName = System.getenv("VERSION_NAME") ?: "6.0"
     }
 
     // Permanent release signing key, supplied by CI from GitHub secrets.
@@ -68,4 +68,5 @@ dependencies {
     implementation("androidx.recyclerview:recyclerview:1.3.2")
     // QR encode/decode only; small, no network.
     implementation("com.google.zxing:core:3.5.3")
+    testImplementation("junit:junit:4.13.2")
 }
