@@ -1,13 +1,15 @@
 # Mesh Messenger — Privacy Policy (draft)
 
-Last updated: v7.0. Host this file at a public URL before any store
+Last updated: v7.1. Host this file at a public URL before any store
 submission and link it from the listing.
 
 ## The short version
 
-Mesh Messenger has no server, no account and no internet access. The
-app does not declare Android's INTERNET permission, so it cannot send
-anything to us or to anyone over the internet. We collect no data,
+Mesh Messenger has no server, no account and no internet connection.
+Android requires the INTERNET permission for the Wi-Fi Direct
+phone-to-phone socket used for fast nearby photos/voice notes, so the
+permission is declared for that local socket only; the app sends
+nothing to us or to anyone over the internet. We collect no data,
 because there is nowhere for data to go.
 
 ## What stays on your phone
@@ -21,7 +23,10 @@ data, or using the in-app panic wipe destroys this data on that phone.
 ## What travels over the mesh
 
 Messages travel phone-to-phone over Bluetooth LE (and Wi-Fi Aware
-discovery messages where supported). Chats are end-to-end encrypted
+discovery messages where supported). Photos and voice notes to a
+nearby contact may also travel over a Wi-Fi Direct socket between the
+two phones — the same end-to-end-encrypted packets, no hotspot, no
+router, no internet. Chats are end-to-end encrypted
 once keys are exchanged; group chats use a shared group key. Relay
 phones that forward your packets can see sender/recipient Mesh IDs,
 timing and packet size, but not encrypted content. Profile packets

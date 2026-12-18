@@ -53,6 +53,18 @@ object Settings {
         prefs(context).edit().putBoolean("wifi_aware", value).apply()
 
     /**
+     * Wi-Fi Direct fast lane (default ON): photos/voice notes to a
+     * nearby contact travel over a direct phone-to-phone Wi-Fi
+     * socket (no hotspot, no router, no internet connection) while
+     * Bluetooth mesh keeps running as fallback.
+     */
+    fun wifiDirect(context: Context): Boolean =
+        prefs(context).getBoolean("wifi_direct", true)
+
+    fun setWifiDirect(context: Context, value: Boolean) =
+        prefs(context).edit().putBoolean("wifi_direct", value).apply()
+
+    /**
      * Adaptive duty cycling (default ON, Phase 5): with the screen off
      * and no recent mesh activity the radio drops to scan bursts
      * (Saver / Deep saver) instead of scanning continuously; screen on,

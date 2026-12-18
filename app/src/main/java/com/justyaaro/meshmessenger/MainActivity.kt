@@ -1008,6 +1008,20 @@ class MainActivity : SecureActivity() {
                 )
             )
         ))
+        val directConnected = MeshEngine.wifiDirectConnectedId()
+        container.addView(secondaryText(
+            when {
+                directConnected != null -> getString(
+                    R.string.wifi_direct_connected,
+                    Identity.format(directConnected)
+                )
+                MeshEngine.wifiDirectActive() -> getString(
+                    R.string.wifi_direct_searching,
+                    MeshEngine.wifiDirectPeerCount()
+                )
+                else -> getString(R.string.wifi_direct_off)
+            }
+        ))
         // Phase 5 version gossip: a contact on a newer app version
         // is the offline update channel — ask them to share the APK.
         val myVersion = MeshEngine.myAppVersion(this)
@@ -1257,6 +1271,16 @@ class MainActivity : SecureActivity() {
         })
         container.addView(secondaryText(
             getString(R.string.wifi_aware_desc)
+        ))
+        container.addView(switchRow(
+            getString(R.string.wifi_direct), Settings.wifiDirect(this)
+        ) {
+            Settings.setWifiDirect(this, it)
+            MeshEngine.applyWifiDirectSetting()
+            if (it) requestNeededPermissions()
+        })
+        container.addView(secondaryText(
+            getString(R.string.wifi_direct_desc)
         ))
 
         // ---- Phase 5 battery + radio diagnostics ----
@@ -2168,15 +2192,18 @@ class MainActivity : SecureActivity() {
         if (Build.VERSION.SDK_INT >= 33) {
             needed += Manifest.permission.POST_NOTIFICATIONS
         }
-        // Wi-Fi Aware second radio, only where hardware + setting allow.
-        if (Settings.wifiAware(this) &&
+        // Wi-Fi radios (Aware second radio + Direct fast lane), only
+        // where hardware + setting allow. Android 13+ uses nearby
+        // Wi-Fi devices; below that Wi-Fi discovery is gated behind
+        // fine location.
+        val wifiAwareWanted = Settings.wifiAware(this) &&
             packageManager.hasSystemFeature(
                 android.content.pm.PackageManager.FEATURE_WIFI_AWARE
             )
-        ) {
+        if (wifiAwareWanted || Settings.wifiDirect(this)) {
             if (Build.VERSION.SDK_INT >= 33) {
                 needed += Manifest.permission.NEARBY_WIFI_DEVICES
-            } else if (Build.VERSION.SDK_INT >= 31) {
+            } else {
                 needed += Manifest.permission.ACCESS_FINE_LOCATION
             }
         }

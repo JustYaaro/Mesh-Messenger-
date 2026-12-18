@@ -22,8 +22,6 @@ import java.util.concurrent.atomic.AtomicInteger
 /**
  * Second radio (Phase 1, v6.0): Wi-Fi Aware (NAN) publish/subscribe.
  *
- * Why Aware and not Wi-Fi Direct sockets: a socket needs the INTERNET
- * permission, and this app's core promise is that it does not declare it.
  * Wi-Fi Aware discovery messages need no socket and no internet — phones
  * publish/subscribe a service and exchange small messages (up to 255
  * bytes, which fits a whole mesh packet) directly over Wi-Fi. Wi-Fi range

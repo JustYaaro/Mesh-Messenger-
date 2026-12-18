@@ -3,13 +3,16 @@
 <p align="center"><img src="docs/logo.svg" width="120" alt="Mesh Messenger logo"></p>
 
 An offline messenger for internet-shutdown situations. **No internet, no
-WiFi, no hotspot, no login, no server, no pairing.** Phones pass text
-messages to each other over Bluetooth LE broadcast, relaying phone-to-phone
-like a mesh — so the more people nearby have the app, the further a message
-can travel.
+hotspot, no login, no server.** Phones pass messages to each other over
+Bluetooth LE broadcast, relaying phone-to-phone like a mesh — so the more
+people nearby have the app, the further a message can travel. Photos and
+voice notes to a nearby friend can also travel over Wi-Fi Direct,
+phone-to-phone with no hotspot or router.
 
-The app does not even declare the `INTERNET` permission: it cannot use the
-internet if it wanted to.
+Android requires the `INTERNET` permission for any socket, even a
+phone-to-phone Wi-Fi Direct one, so the app declares it for that local
+socket only. There is still no server and the app makes no internet
+connection.
 
 ## Download
 
@@ -18,6 +21,22 @@ internet if it wanted to.
 That link always serves the newest release — share it as-is. Installing a
 newer APK over the existing app updates it in place, keeping your Mesh ID,
 contacts and messages.
+
+## Wi-Fi Direct fast lane (v7.1)
+
+A 48 KB photo is ~440 Bluetooth advertisement fragments — minutes over
+BLE. When the recipient is nearby, photos and voice notes now also
+travel over a **Wi-Fi Direct** socket: the two phones form their own
+Wi-Fi group (no hotspot, no router, no internet) and exchange the same
+end-to-end-encrypted mesh packets in seconds. Discovery advertises each
+phone's Mesh ID as a Wi-Fi Direct service, a connection is only started
+for media to a direct contact (never for text), and Android may ask the
+other phone to accept the first connection. Bluetooth mesh keeps
+running the whole time as fallback — if Wi-Fi Direct is declined, off,
+or the friend walks away, delivery continues over BLE with the normal
+ack/retry rules. Toggle: Settings → Wi-Fi Direct fast lane. The Nearby
+tab shows whether it is searching, how many mesh phones are in Wi-Fi
+range, or who it is connected to.
 
 ## Language
 

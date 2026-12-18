@@ -38,7 +38,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 /**
  * The mesh transport: connectionless Bluetooth LE broadcast.
  *
- * There is no pairing, no GATT connection, no WiFi and no internet. A phone
+ * There is no pairing, no GATT connection and no internet. A phone
  * "shouts" each packet as a BLE advertisement; every nearby Mesh Messenger
  * phone hears it. If a packet is addressed to someone else and still has
  * hops left (TTL), the phone re-broadcasts it once — that relaying is what
@@ -224,6 +224,16 @@ object MeshEngine {
     /** True when the Wi-Fi Aware second radio is up. */
     fun wifiAwareActive(): Boolean = WifiAwareTransport.active
 
+    /** True when Wi-Fi Direct discovery is running. */
+    fun wifiDirectActive(): Boolean = WifiDirectTransport.active
+
+    /** Mesh phones discoverable over Wi-Fi Direct right now. */
+    fun wifiDirectPeerCount(): Int = WifiDirectTransport.peerCount()
+
+    /** Mesh ID on the open Wi-Fi Direct socket, if any. */
+    fun wifiDirectConnectedId(): String? =
+        WifiDirectTransport.connectedPeerId
+
     private fun rotateMs(): Long =
         if (maxPayload() <= LEGACY_PAYLOAD) {
             maxOf(ROTATE_LEGACY_MS, currentPlan.rotateMs)
@@ -401,6 +411,7 @@ object MeshEngine {
             startScanCycle()
         }
         applyWifiAwareSetting()
+        applyWifiDirectSetting()
         synchronized(lock) { if (queue.isNotEmpty()) ensureRotating() }
         notifyListeners()
     }
@@ -588,6 +599,7 @@ object MeshEngine {
         }
         scanning = false
         WifiAwareTransport.stop()
+        WifiDirectTransport.stop()
     }
 
     /** Clears all in-memory mesh state for panic wipe. */
@@ -617,6 +629,30 @@ object MeshEngine {
         } else {
             WifiAwareTransport.stop()
         }
+    }
+
+    /** Starts/stops the Wi-Fi Direct fast lane to match the setting. */
+    fun applyWifiDirectSetting() {
+        val context = appContext ?: return
+        // Deep saver also rests the Wi-Fi radios (Phase 5).
+        if (Settings.wifiDirect(context) && currentPlan.wifiAwareAllowed) {
+            startWifiDirect()
+        } else {
+            WifiDirectTransport.stop()
+        }
+    }
+
+    private fun startWifiDirect() {
+        val context = appContext ?: return
+        if (!Settings.wifiDirect(context)) return
+        if (!currentPlan.wifiAwareAllowed) return
+        WifiDirectTransport.start(
+            context, myId,
+            onPacket = { bytes ->
+                Packet.decode(bytes)?.let { handlePacket(it, rssi = -50) }
+            },
+            onPeer = { peerId -> onNeighbourAppeared(peerId, -50) }
+        )
     }
 
     private fun startWifiAware() {
@@ -761,6 +797,17 @@ object MeshEngine {
         ensureRotating()
         // Second radio: same packets over Wi-Fi Aware where available.
         for (packet in packets) WifiAwareTransport.broadcast(packet.encode())
+        // Wi-Fi Direct fast lane: media chunks to a direct contact
+        // initiate a phone-to-phone socket (queued until it opens);
+        // anything else only rides a socket that is already open to
+        // that peer, so text never triggers a connection dialog.
+        // BLE above is untouched and remains the fallback.
+        WifiDirectTransport.sendPackets(
+            recipientId,
+            packets.map { it.encode() },
+            initiate = parsed?.type == Wire.TYPE_MEDIA_CHUNK &&
+                recipientId.length == Identity.ID_LENGTH
+        )
         return true
     }
 
@@ -928,9 +975,10 @@ object MeshEngine {
      *
      * Pacing matters: one chunk is ~11 fragments and the airtime
      * queue holds 240, so dumping 40 chunks at once would evict
-     * itself. Chunks enter the queue about one chunk-airtime apart
-     * (faster when Wi-Fi Aware peers are present, since NAN messages
-     * are not bound by the BLE rotation). Retries re-send all chunks
+     * itself. Chunks enter the queue about one chunk-airtime apart,
+     * faster when the recipient is in Wi-Fi Direct range (the same
+     * packets then also cross a phone-to-phone socket in seconds)
+     * or Wi-Fi Aware peers are present. Retries re-send all chunks
      * after a long interval; the receiver dedupes by chunk index and
      * acks only the completed file.
      */
@@ -952,17 +1000,36 @@ object MeshEngine {
         if (slices.size > MediaChunks.MAX_CHUNKS) return false
         lastRetryAt[uid] = System.currentTimeMillis()
         val generation = mediaGeneration
-        val paceMs = if (WifiAwareTransport.active &&
-            WifiAwareTransport.peerCount() > 0
-        ) 200L else 1_600L
-        slices.forEachIndexed { index, slice ->
+        // Direct chat: wake Wi-Fi Direct discovery/connect now so the
+        // socket is ready while chunks are being paced.
+        if (group == null && channel == null) {
+            WifiDirectTransport.prepareFor(recipientId)
+        }
+        // Pacing is re-decided before every chunk: slow BLE pacing
+        // until a fast radio is actually present, then fast pacing
+        // the moment the recipient appears over Wi-Fi Direct (or any
+        // Wi-Fi Aware peer is around). BLE queueing is unchanged, so
+        // fallback delivery is exactly as before.
+        fun paceMs(): Long = when {
+            // Socket open: chunks cross in seconds; BLE duplicates
+            // still queue behind them as fallback.
+            group == null && channel == null &&
+                WifiDirectTransport.isConnectedTo(recipientId) -> 60L
+            group == null && channel == null &&
+                WifiDirectTransport.isPeerNearby(recipientId) -> 200L
+            WifiAwareTransport.active &&
+                WifiAwareTransport.peerCount() > 0 -> 200L
+            else -> 1_600L
+        }
+        fun schedule(index: Int) {
+            if (index >= slices.size) return
             handler.postDelayed({
                 if (generation != mediaGeneration || myId.isBlank()) {
                     return@postDelayed
                 }
                 val chunk = Wire.mediaChunk(
                     uid = uid, kind = kind, index = index,
-                    total = slices.size, dataB64 = slice,
+                    total = slices.size, dataB64 = slices[index],
                     previewB64 = if (index == 0) previewB64 else "",
                     durationMs = durationMs,
                     caption = if (index == 0) caption else "",
@@ -975,8 +1042,10 @@ object MeshEngine {
                     )
                     else -> sendPayload(recipientId, chunk, null)
                 }
-            }, index * paceMs)
+                schedule(index + 1)
+            }, if (index == 0) 0L else paceMs())
         }
+        schedule(0)
         return true
     }
 

@@ -1,7 +1,9 @@
 # Play Data safety form — draft answers
 
 For the owner's Play Console submission. Every answer follows from one
-fact: no INTERNET permission, no server, no SDKs that collect data.
+fact: no server, no SDKs that collect data, and no internet
+connection (INTERNET is declared only because Android requires it for
+the Wi-Fi Direct phone-to-phone socket).
 
 - Does your app collect or share any of the required user data types?
   **No.** Nothing leaves the phone except mesh packets to nearby

@@ -28,14 +28,27 @@ class MeshInstrumentedTest {
     }
 
     @Test
-    fun noInternetPermissionDeclared() {
+    fun wifiDirectPermissionsDeclared() {
+        // INTERNET is declared only because Android requires it for
+        // the Wi-Fi Direct phone-to-phone socket (user-approved for
+        // fast nearby photos/voice). The app has no server and makes
+        // no internet connection; this test pins the Wi-Fi Direct
+        // permission set so it cannot grow silently.
         val info = context.packageManager.getPackageInfo(
             context.packageName, PackageManager.GET_PERMISSIONS
         )
         val permissions = info.requestedPermissions?.toList() ?: emptyList()
+        assertTrue(permissions.contains("android.permission.INTERNET"))
+        assertTrue(
+            permissions.contains("android.permission.ACCESS_WIFI_STATE")
+        )
+        assertTrue(
+            permissions.contains("android.permission.CHANGE_WIFI_STATE")
+        )
         assertFalse(
-            "Mesh Messenger must never declare INTERNET",
-            permissions.contains("android.permission.INTERNET")
+            permissions.contains(
+                "android.permission.ACCESS_BACKGROUND_LOCATION"
+            )
         )
     }
 

@@ -2,15 +2,28 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Bluetooth LE + Wi-Fi Aware discovery messages are the radios the
-         mesh uses. No INTERNET permission: this app cannot use the
-         internet even if it is available. Wi-Fi Aware needs no socket. -->
+    <!-- Bluetooth LE + Wi-Fi Aware discovery messages are the mesh
+         radios. Wi-Fi Direct adds a fast lane for photos/voice notes
+         between nearby phones: the phones form their own Wi-Fi group
+         (no hotspot, no router). Android requires the INTERNET
+         permission for any socket, even a phone-to-phone one, so it
+         is declared for that local socket only — the app has no
+         server and makes no internet connection. -->
     <uses-feature
         android:name="android.hardware.bluetooth_le"
         android:required="false" />
     <uses-feature
         android:name="android.hardware.wifi.aware"
         android:required="false" />
+    <uses-feature
+        android:name="android.hardware.wifi.direct"
+        android:required="false" />
+
+    <!-- Wi-Fi Direct group + local socket (see above). -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
 
     <!-- Android 11 and below -->
     <uses-permission

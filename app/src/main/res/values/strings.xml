@@ -200,6 +200,11 @@ Compare this number with %2$s in person or on a call — if it matches on both p
     <string name="wifi_aware">Wi-Fi radio</string>
     <string name="wifi_aware_desc">Where the phone supports it, packets also travel over Wi-Fi (Wi-Fi Aware) for longer range and faster delivery through a crowd. No internet is used. Bluetooth mesh always keeps running.</string>
     <string name="mesh_stats">Nearby mesh phones: %1$d · Carrying %2$d packet(s) for others · Wi-Fi radio %3$s</string>
+    <string name="wifi_direct">Wi-Fi Direct fast lane</string>
+    <string name="wifi_direct_desc">Photos and voice notes to a nearby friend travel phone-to-phone over Wi-Fi Direct — no hotspot, no router, no internet connection — so they arrive in seconds instead of minutes. Bluetooth mesh always keeps running as fallback. Android may ask the other phone to accept the first Wi-Fi Direct connection.</string>
+    <string name="wifi_direct_connected">Wi-Fi Direct: connected to %1$s — photos and voice notes go fast</string>
+    <string name="wifi_direct_searching">Wi-Fi Direct: searching · %1$d mesh phone(s) in Wi-Fi range</string>
+    <string name="wifi_direct_off">Wi-Fi Direct: off</string>
     <string name="wifi_radio_on">on</string>
     <string name="wifi_radio_off">off</string>
     <string name="read">Read</string>
@@ -444,7 +449,7 @@ Compare this number with %2$s in person or on a call — if it matches on both p
     <string name="onboarding_how_you">You</string>
     <string name="onboarding_how_friend">Friend</string>
     <string name="onboarding_permissions_title">Two permissions, that\'s it</string>
-    <string name="onboarding_permissions_desc">Bluetooth is the mesh radio — without it, no messages can move. Notifications tell you a message arrived. Camera, microphone and location are only asked when you use QR scanning, voice notes or location sharing. There is no internet permission at all: the app cannot go online even if it wanted to.</string>
+    <string name="onboarding_permissions_desc">Bluetooth is the mesh radio — without it, no messages can move. Notifications tell you a message arrived. Camera, microphone and location are only asked when you use QR scanning, voice notes or location sharing. There is no server and no internet connection: messages only travel phone to phone.</string>
     <string name="onboarding_invite_title">Bring your people</string>
     <string name="onboarding_invite_desc">Mesh Messenger works best where your friends and family have it too. Share the app file directly — Bluetooth sharing needs no internet — then exchange Mesh IDs to start chatting.</string>
     <string name="onboarding_your_id">Your Mesh ID</string>
@@ -456,8 +461,8 @@ Compare this number with %2$s in person or on a call — if it matches on both p
     <string name="onboarding_perm_notifications_desc">Tells you a message arrived while the app is in the background.</string>
     <string name="onboarding_perm_optional">Camera, microphone, location</string>
     <string name="onboarding_perm_optional_desc">Only asked in the moment: scanning a QR, recording a voice note, sharing your location or SOS.</string>
-    <string name="onboarding_perm_no_internet">No internet permission</string>
-    <string name="onboarding_perm_no_internet_desc">The app cannot use the internet even when it is available. Nothing leaves the mesh.</string>
+    <string name="onboarding_perm_no_internet">No server, no internet</string>
+    <string name="onboarding_perm_no_internet_desc">Nothing leaves the mesh. Photos to a nearby friend can use Wi-Fi Direct phone-to-phone — still no hotspot and no internet.</string>
     <string name="onboarding_page_of">Page %1$d of %2$d</string>
     <!-- Phase 5 battery, scale, release (v7.0) -->
     <string name="section_battery">BATTERY</string>

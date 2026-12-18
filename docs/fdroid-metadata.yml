@@ -33,8 +33,10 @@ Description: |-
     store-carry-forward for when sender and recipient are never in
     range at the same time.
 
-    The app does not declare the INTERNET permission, so it cannot use
-    the internet even when one is available.
+    Photos/voice to a nearby friend can use Wi-Fi Direct
+    phone-to-phone (no hotspot/router). Android requires the INTERNET
+    permission for that local socket; there is no server and the app
+    makes no internet connection.
 
     End-to-end encrypted chats with forward secrecy, groups, channels,
     photos, voice notes, location, polls, SOS, encrypted local backup,

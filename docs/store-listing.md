@@ -1,9 +1,10 @@
 # Store listing draft (Play Store / F-Droid)
 
 Ready-to-paste listing text. Nothing here has been submitted anywhere;
-publishing is the owner's decision. The strongest honest selling point
-is verifiable: **the app does not declare the INTERNET permission**, so
-it cannot use the internet even when one is available.
+publishing is the owner's decision. Honest permission note: the app
+declares INTERNET only because Android requires it for the Wi-Fi Direct
+phone-to-phone socket used for fast nearby photos/voice; there is no
+server and the app makes no internet connection.
 
 ## App name
 
@@ -26,9 +27,11 @@ around you have the app, the further messages can travel. A phone can
 also carry a message in a pocket and deliver it hours later when it
 meets the recipient or another relay (store-carry-forward).
 
-The app does not even declare the INTERNET permission: it cannot go
-online if it wanted to. That is checkable in the app's permission list
-before you install.
+Photos and voice notes to a nearby friend can travel over Wi-Fi
+Direct, phone-to-phone with no hotspot or router. Android requires the
+INTERNET permission for that local socket, so it appears in the app's
+permission list — but there is no server and the app makes no internet
+connection.
 
 Features:
 
