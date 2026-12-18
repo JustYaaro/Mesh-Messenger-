@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -65,6 +66,7 @@ class ChatActivity : SecureActivity() {
     private lateinit var messagesList: RecyclerView
     private lateinit var messageInput: EditText
     private lateinit var sendButton: ImageButton
+    private lateinit var cameraButton: ImageButton
     private lateinit var adapter: MessagesAdapter
     private lateinit var subtitle: TextView
 
@@ -82,6 +84,12 @@ class ChatActivity : SecureActivity() {
     private val photoLauncher =
         registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
             if (uri != null) preparePhoto(uri)
+        }
+    private val cameraLauncher =
+        registerForActivityResult(
+            ActivityResultContracts.TakePicturePreview()
+        ) { bitmap: Bitmap? ->
+            if (bitmap != null) prepareCameraPhoto(bitmap)
         }
     private val audioPermissionLauncher =
         registerForActivityResult(
@@ -182,11 +190,26 @@ class ChatActivity : SecureActivity() {
             messageInput.setSelection(draft.length)
         }
         val attachButton = findViewById<View>(R.id.attachButton)
-        Glass.pressable(attachButton, 0.9f)
+        Glass.pressable(attachButton, 0.88f)
         attachButton.setOnClickListener { showAttachmentSheet() }
+        val emojiButton = findViewById<View>(R.id.emojiButton)
+        Glass.pressable(emojiButton, 0.88f)
+        emojiButton.setOnClickListener { showEmojiPicker() }
+        cameraButton = findViewById(R.id.cameraButton)
+        Glass.pressable(cameraButton, 0.88f)
+        cameraButton.setOnClickListener {
+            if (canPost()) cameraLauncher.launch(null)
+        }
         sendButton = findViewById(R.id.sendButton)
         Glass.pressable(sendButton, 0.88f)
-        sendButton.setOnClickListener { send() }
+        sendButton.setOnClickListener {
+            // WhatsApp behaviour: mic when empty, send when typing.
+            if (messageInput.text.toString().trim().isEmpty()) {
+                if (canPost()) startVoiceNote()
+            } else {
+                send()
+            }
+        }
         updateSendButton()
         messageInput.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
@@ -781,13 +804,91 @@ class ChatActivity : SecureActivity() {
 
     private fun updateSendButton() {
         val hasText = messageInput.text.toString().trim().isNotEmpty()
-        sendButton.animate()
-            .alpha(if (hasText) 1f else 0.35f)
-            .scaleX(if (hasText) 1f else 0.85f)
-            .scaleY(if (hasText) 1f else 0.85f)
-            .setDuration(150)
-            .start()
-        sendButton.isEnabled = hasText
+        // Mic <-> send morph, camera hides while typing (WhatsApp).
+        sendButton.setImageResource(
+            if (hasText) R.drawable.ic_arrow_up else R.drawable.ic_mic
+        )
+        sendButton.contentDescription = getString(
+            if (hasText) R.string.send else R.string.voice_label
+        )
+        sendButton.isEnabled = true
+        if (::cameraButton.isInitialized) {
+            cameraButton.visibility =
+                if (hasText) View.GONE else View.VISIBLE
+        }
+    }
+
+    /** False (with a toast) when this chat is a read-only channel. */
+    private fun canPost(): Boolean {
+        val channel = channel()
+        if (channel != null && !channel.mine) {
+            Toast.makeText(
+                this, R.string.channel_read_only, Toast.LENGTH_SHORT
+            ).show()
+            return false
+        }
+        return true
+    }
+
+    private fun startVoiceNote() {
+        if (ContextCompat.checkSelfPermission(
+                this, Manifest.permission.RECORD_AUDIO
+            ) == PackageManager.PERMISSION_GRANTED
+        ) {
+            showVoiceDialog()
+        } else {
+            audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    /** Emoji grid that inserts into the message box, WhatsApp-style. */
+    private fun showEmojiPicker() {
+        val emojis = listOf(
+            "😀", "😂", "🤣", "😊", "😍", "😘", "😎", "🤔",
+            "😴", "😭", "😡", "🥳", "😇", "🤗", "🙏", "👍",
+            "👎", "👏", "🔥", "❤️", "💯", "🎉", "👀", "💀",
+            "😅", "😉", "🙂", "😌", "🥺", "😤", "🤯", "🫡"
+        )
+        val density = resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(10), dp(14), dp(6))
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(R.string.emoji_label)
+            .setView(column)
+            .setPositiveButton(R.string.done, null)
+            .create()
+        emojis.chunked(8).forEach { rowEmojis ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+            }
+            rowEmojis.forEach { emoji ->
+                row.addView(TextView(this).apply {
+                    text = emoji
+                    textSize = 26f
+                    gravity = Gravity.CENTER
+                    background = getDrawable(
+                        android.R.drawable.list_selector_background
+                    )
+                    layoutParams = LinearLayout.LayoutParams(
+                        0, dp(48), 1f
+                    )
+                    setOnClickListener {
+                        val start = messageInput.selectionStart
+                            .coerceAtLeast(0)
+                        val end = messageInput.selectionEnd
+                            .coerceAtLeast(start)
+                        messageInput.text.replace(start, end, emoji)
+                        messageInput.requestFocus()
+                    }
+                })
+            }
+            column.addView(row)
+        }
+        dialog.show()
+        Glass.blurBehind(dialog)
     }
 
     /**
@@ -1099,62 +1200,145 @@ class ChatActivity : SecureActivity() {
     // ------------------------------------------------ attachment sheet
 
     private fun showAttachmentSheet() {
+        if (!canPost()) return
         val channel = channel()
-        if (channel != null && !channel.mine) {
-            Toast.makeText(
-                this, R.string.channel_read_only, Toast.LENGTH_SHORT
-            ).show()
-            return
-        }
-        val actions = mutableListOf(
-            getString(R.string.attach_photo),
-            getString(R.string.attach_voice),
-            getString(R.string.attach_location),
-            getString(R.string.attach_contact),
-            getString(R.string.attach_sticker)
+        val density = resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
+
+        // WhatsApp-style grid of coloured glass tiles, 4 per row.
+        data class Tile(
+            val icon: Int, val tileBg: Int,
+            val label: String, val action: () -> Unit
+        )
+        val tiles = mutableListOf(
+            Tile(
+                R.drawable.ic_gallery, R.drawable.bg_feature_tile_blue,
+                getString(R.string.attach_gallery)
+            ) { photoLauncher.launch("image/*") },
+            Tile(
+                R.drawable.ic_camera_white, R.drawable.bg_feature_tile_pink,
+                getString(R.string.camera_label)
+            ) { cameraLauncher.launch(null) },
+            Tile(
+                R.drawable.ic_location_pin, R.drawable.bg_feature_tile_teal,
+                getString(R.string.attach_location)
+            ) {
+                withLocation { location ->
+                    if (location == null) {
+                        Toast.makeText(
+                            this, R.string.location_failed,
+                            Toast.LENGTH_LONG
+                        ).show()
+                    } else {
+                        confirmSendLocation(location)
+                    }
+                }
+            },
+            Tile(
+                R.drawable.ic_contact_card, R.drawable.bg_feature_tile_purple,
+                getString(R.string.attach_contact)
+            ) { pickContactCard() }
         )
         if (channel == null) {
-            actions.add(4, getString(R.string.attach_poll))
-            actions += getString(R.string.attach_schedule)
+            tiles += Tile(
+                R.drawable.ic_poll, R.drawable.bg_feature_tile_orange,
+                getString(R.string.attach_poll)
+            ) { showPollCreator() }
         }
-        actions += getString(R.string.attach_sos)
-        AlertDialog.Builder(this)
-            .setTitle(R.string.attach)
-            .setItems(actions.toTypedArray()) { _, which ->
-                when (actions[which]) {
-                    getString(R.string.attach_photo) ->
-                        photoLauncher.launch("image/*")
-                    getString(R.string.attach_voice) -> {
-                        if (ContextCompat.checkSelfPermission(
-                                this, Manifest.permission.RECORD_AUDIO
-                            ) == PackageManager.PERMISSION_GRANTED
-                        ) {
-                            showVoiceDialog()
-                        } else {
-                            audioPermissionLauncher.launch(
-                                Manifest.permission.RECORD_AUDIO
-                            )
-                        }
-                    }
-                    getString(R.string.attach_location) ->
-                        withLocation { location ->
-                            if (location == null) {
-                                Toast.makeText(
-                                    this, R.string.location_failed,
-                                    Toast.LENGTH_LONG
-                                ).show()
-                            } else {
-                                confirmSendLocation(location)
-                            }
-                        }
-                    getString(R.string.attach_contact) -> pickContactCard()
-                    getString(R.string.attach_poll) -> showPollCreator()
-                    getString(R.string.attach_sticker) -> showStickerPicker()
-                    getString(R.string.attach_schedule) -> showScheduler()
-                    getString(R.string.attach_sos) -> showSosDialog()
-                }
+        tiles += Tile(
+            R.drawable.ic_sticker, R.drawable.bg_feature_tile_green,
+            getString(R.string.attach_sticker)
+        ) { showStickerPicker() }
+        if (channel == null) {
+            tiles += Tile(
+                R.drawable.ic_schedule, R.drawable.bg_feature_tile_blue,
+                getString(R.string.attach_schedule)
+            ) { showScheduler() }
+        }
+        tiles += Tile(
+            R.drawable.ic_sos, R.drawable.bg_feature_tile_red,
+            getString(R.string.attach_sos)
+        ) { showSosDialog() }
+
+        val sheet = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = getDrawable(R.drawable.bg_sheet)
+            setPadding(dp(18), dp(12), dp(18), dp(20))
+        }
+        // Grabber, like a real bottom sheet.
+        sheet.addView(View(this).apply {
+            background = getDrawable(R.drawable.bg_grabber)
+            layoutParams = LinearLayout.LayoutParams(dp(44), dp(5)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                bottomMargin = dp(16)
             }
-            .show()
+        })
+        val dialog = AlertDialog.Builder(this)
+            .setView(sheet)
+            .create()
+        tiles.chunked(4).forEach { rowTiles ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+            }
+            rowTiles.forEach { tile ->
+                val cell = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+                    ).apply { bottomMargin = dp(16) }
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener {
+                        dialog.dismiss()
+                        tile.action()
+                    }
+                }
+                cell.addView(ImageView(this).apply {
+                    setImageResource(tile.icon)
+                    background = getDrawable(tile.tileBg)
+                    elevation = dp(4).toFloat()
+                    setPadding(dp(15), dp(15), dp(15), dp(15))
+                    contentDescription = tile.label
+                    layoutParams = LinearLayout.LayoutParams(dp(58), dp(58))
+                })
+                cell.addView(TextView(this).apply {
+                    text = tile.label
+                    textSize = 12.5f
+                    gravity = Gravity.CENTER
+                    maxLines = 2
+                    setTextColor(
+                        ContextCompat.getColor(
+                            this@ChatActivity, R.color.ios_label
+                        )
+                    )
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = dp(7) }
+                })
+                Glass.pressable(cell, 0.92f)
+                row.addView(cell)
+            }
+            // Keep a short last row left-aligned at the same tile size.
+            repeat(4 - rowTiles.size) {
+                row.addView(View(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
+                })
+            }
+            sheet.addView(row)
+        }
+        dialog.show()
+        Glass.blurBehind(dialog)
+        // Sit at the bottom like WhatsApp's attach sheet.
+        dialog.window?.apply {
+            setBackgroundDrawableResource(android.R.color.transparent)
+            setGravity(Gravity.BOTTOM)
+            attributes = attributes.apply {
+                width = (resources.displayMetrics.widthPixels * 0.96f).toInt()
+                y = dp(10)
+            }
+        }
     }
 
     private fun preparePhoto(uri: Uri) {
@@ -1163,43 +1347,55 @@ class ChatActivity : SecureActivity() {
         ).show()
         Thread {
             val compressed = MediaTools.compressPhoto(this, uri)
-            runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                if (compressed == null) {
-                    Toast.makeText(
-                        this, R.string.photo_too_big, Toast.LENGTH_LONG
-                    ).show()
-                    return@runOnUiThread
-                }
-                val container = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding(48, 24, 48, 8)
-                }
-                MediaTools.decodeB64Image(compressed.previewB64)?.let {
-                    container.addView(ImageView(this).apply {
-                        setImageBitmap(it)
-                        adjustViewBounds = true
-                        maxHeight = 420
-                    })
-                }
-                val captionInput = EditText(this).apply {
-                    hint = getString(R.string.photo_caption_hint)
-                }
-                container.addView(captionInput)
-                AlertDialog.Builder(this)
-                    .setTitle(R.string.attach_photo)
-                    .setView(container)
-                    .setPositiveButton(R.string.send) { _, _ ->
-                        sendMediaMessage(
-                            MsgKind.PHOTO, compressed.jpegB64,
-                            compressed.previewB64, 0L,
-                            captionInput.text.toString().trim()
-                        )
-                    }
-                    .setNegativeButton(R.string.cancel, null)
-                    .show()
-            }
+            runOnUiThread { confirmPhoto(compressed) }
         }.start()
+    }
+
+    private fun prepareCameraPhoto(bitmap: Bitmap) {
+        Toast.makeText(
+            this, R.string.media_sending_note, Toast.LENGTH_SHORT
+        ).show()
+        Thread {
+            val compressed = MediaTools.compressBitmap(bitmap)
+            runOnUiThread { confirmPhoto(compressed) }
+        }.start()
+    }
+
+    private fun confirmPhoto(compressed: MediaTools.CompressedPhoto?) {
+        if (isFinishing || isDestroyed) return
+        if (compressed == null) {
+            Toast.makeText(
+                this, R.string.photo_too_big, Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 24, 48, 8)
+        }
+        MediaTools.decodeB64Image(compressed.previewB64)?.let {
+            container.addView(ImageView(this).apply {
+                setImageBitmap(it)
+                adjustViewBounds = true
+                maxHeight = 420
+            })
+        }
+        val captionInput = EditText(this).apply {
+            hint = getString(R.string.photo_caption_hint)
+        }
+        container.addView(captionInput)
+        AlertDialog.Builder(this)
+            .setTitle(R.string.attach_photo)
+            .setView(container)
+            .setPositiveButton(R.string.send) { _, _ ->
+                sendMediaMessage(
+                    MsgKind.PHOTO, compressed.jpegB64,
+                    compressed.previewB64, 0L,
+                    captionInput.text.toString().trim()
+                )
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
     }
 
     private fun showVoiceDialog() {

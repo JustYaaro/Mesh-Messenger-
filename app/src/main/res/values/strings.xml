@@ -44,6 +44,7 @@
     <string name="about_label">ABOUT</string>
     <string name="about_hint">About (shared with contacts)</string>
     <string name="cancel">Cancel</string>
+    <string name="done">Done</string>
     <string name="close">Close</string>
     <string name="ok">OK</string>
     <string name="yes">Yes</string>
@@ -283,6 +284,9 @@ Compare this number with %2$s in person or on a call — if it matches on both p
     <!-- Phase 3 messenger-complete. Myanmar falls back to English
          for these until translated. -->
     <string name="attach">Attach</string>
+    <string name="emoji_label">Emoji</string>
+    <string name="camera_label">Camera</string>
+    <string name="attach_gallery">Gallery</string>
     <string name="attach_photo">Photo</string>
     <string name="attach_voice">Voice note</string>
     <string name="attach_location">Location</string>
