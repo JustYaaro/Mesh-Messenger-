@@ -5,103 +5,95 @@
     android:background="@android:color/transparent"
     android:orientation="vertical">
 
-    <!-- iMessage header: back chevron + Messages, centered avatar/name -->
+    <!-- WhatsApp-style header, Liquid Glass kept: back arrow, avatar,
+         name + status left-aligned, theme button on the right. -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="@drawable/bg_nav_bar"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingStart="6dp"
-        android:paddingTop="6dp"
-        android:paddingEnd="6dp"
+        android:paddingStart="8dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="12dp"
         android:paddingBottom="8dp">
 
-        <LinearLayout
+        <FrameLayout
             android:id="@+id/backButton"
-            android:layout_width="112dp"
+            android:layout_width="44dp"
             android:layout_height="44dp"
-            android:layout_marginStart="6dp"
-            android:background="@drawable/bg_glass_chip"
+            android:background="@drawable/bg_glass_circle"
             android:clickable="true"
             android:elevation="5dp"
-            android:focusable="true"
-            android:gravity="center"
-            android:orientation="horizontal">
+            android:focusable="true">
 
             <ImageView
                 android:layout_width="24dp"
                 android:layout_height="24dp"
+                android:layout_gravity="center"
                 android:contentDescription="@string/back"
                 android:src="@drawable/ic_chevron_left" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/contacts_title"
-                android:textColor="@color/ios_blue"
-                android:textSize="17sp" />
-        </LinearLayout>
+        </FrameLayout>
 
         <LinearLayout
             android:id="@+id/chatHeaderCenter"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
             android:layout_weight="1"
             android:clickable="true"
             android:focusable="true"
-            android:gravity="center"
-            android:orientation="vertical">
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
             <TextView
                 android:id="@+id/chatAvatar"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="42dp"
+                android:layout_height="42dp"
                 android:gravity="center"
                 android:text="?"
                 android:textSize="17sp"
                 android:textStyle="bold" />
 
-            <TextView
-                android:id="@+id/chatTitle"
-                android:layout_width="match_parent"
+            <LinearLayout
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="3dp"
-                android:ellipsize="end"
-                android:gravity="center"
-                android:maxLines="1"
-                android:textColor="@color/ios_label"
-                android:textSize="13sp"
-                android:textStyle="bold" />
+                android:layout_marginStart="10dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
 
-            <TextView
-                android:id="@+id/chatSubtitle"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:fontFamily="monospace"
-                android:gravity="center"
-                android:maxLines="1"
-                android:textColor="@color/ios_secondary_label"
-                android:textSize="11sp" />
+                <TextView
+                    android:id="@+id/chatTitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="@color/ios_label"
+                    android:textSize="17sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/chatSubtitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="1dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="@color/ios_secondary_label"
+                    android:textSize="12.5sp" />
+            </LinearLayout>
         </LinearLayout>
 
-        <!-- Balances the back chip; holds the chat-theme button. -->
-        <FrameLayout
-            android:layout_width="118dp"
-            android:layout_height="44dp">
-
-            <ImageButton
-                android:id="@+id/themeButton"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
-                android:layout_gravity="end|center_vertical"
-                android:background="@drawable/bg_glass_circle"
-                android:contentDescription="@string/chat_theme"
-                android:elevation="5dp"
-                android:padding="10dp"
-                android:src="@drawable/ic_palette" />
-        </FrameLayout>
+        <ImageButton
+            android:id="@+id/themeButton"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_marginStart="8dp"
+            android:background="@drawable/bg_glass_circle"
+            android:contentDescription="@string/chat_theme"
+            android:elevation="5dp"
+            android:padding="10dp"
+            android:src="@drawable/ic_palette" />
     </LinearLayout>
 
     <TextView
