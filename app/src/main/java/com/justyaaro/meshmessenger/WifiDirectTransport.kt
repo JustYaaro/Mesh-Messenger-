@@ -403,9 +403,16 @@ object WifiDirectTransport {
         val wifiManager = manager ?: return
         val wifiChannel = channel ?: return
         try {
+            // Note the platform order: service-response listener
+            // first, TXT-record listener second.
             wifiManager.setDnsSdResponseListeners(
                 wifiChannel,
-                { _, txtRecordMap, srcDevice ->
+                { _: String, _: String, _: WifiP2pDevice ->
+                    // Service seen without TXT yet; the TXT callback
+                    // below is what maps a device to a Mesh ID.
+                },
+                { _: String, txtRecordMap: Map<String, String>,
+                    srcDevice: WifiP2pDevice ->
                     val meshId = txtRecordMap[TXT_MESH_ID]?.trim() ?: ""
                     if (meshId.length == Identity.ID_LENGTH &&
                         meshId != myId
@@ -420,10 +427,6 @@ object WifiDirectTransport {
                         }
                         if (waiting) connectTo(meshId)
                     }
-                },
-                { _, _, _ ->
-                    // Service seen without TXT yet; the TXT callback
-                    // above is what maps a device to a Mesh ID.
                 }
             )
             if (!serviceRequestAdded) {
