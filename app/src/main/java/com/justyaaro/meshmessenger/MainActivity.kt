@@ -1616,6 +1616,27 @@ class MainActivity : SecureActivity() {
             }
         })
         container.addView(secondaryText(getString(R.string.panic_wipe_desc)))
+
+        // Developer credit, pinned as the very last line of Settings.
+        container.addView(TextView(this).apply {
+            text = "Made with ❤️ by Hussain"
+            gravity = Gravity.CENTER
+            textSize = 14f
+            letterSpacing = 0.04f
+            typeface = Typeface.create(
+                Typeface.MONOSPACE, Typeface.BOLD_ITALIC
+            )
+            setTextColor(
+                ContextCompat.getColor(
+                    this@MainActivity, R.color.ios_secondary_label
+                )
+            )
+            setPadding(dp(16), dp(28), dp(16), dp(8))
+            layoutParams = android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        })
     }
 
     private fun promptBackupPassphrase(
