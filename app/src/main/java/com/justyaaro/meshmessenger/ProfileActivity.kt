@@ -12,7 +12,6 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AppCompatActivity
 
 /**
  * iOS Settings-style profile page: display name + everything about your
@@ -23,16 +22,13 @@ import androidx.appcompat.app.AppCompatActivity
  * in MainActivity covers day-to-day edits; this screen remains for setup
  * and direct opens.
  */
-class ProfileActivity : AppCompatActivity() {
+class ProfileActivity : SecureActivity() {
 
     private lateinit var nameInput: EditText
     private lateinit var avatarView: TextView
     private lateinit var nameDisplay: TextView
     private var setupMode = false
 
-    override fun attachBaseContext(newBase: Context) {
-        super.attachBaseContext(Settings.wrap(newBase))
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

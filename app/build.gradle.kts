@@ -5,16 +5,21 @@ plugins {
 
 android {
     namespace = "com.justyaaro.meshmessenger"
-    compileSdk = 34
+    compileSdk = 35
 
     defaultConfig {
         applicationId = "com.justyaaro.meshmessenger"
         minSdk = 26
-        targetSdk = 34
+        // Android 15. Edge-to-edge is handled in SecureActivity
+        // (system-bar/IME insets); no other behaviour change affects
+        // this app (no exact alarms, no media projections, FGS type
+        // connectedDevice already declared with its permissions).
+        targetSdk = 35
         // CI passes VERSION_CODE (workflow run number + offset) so every
         // build is newer than the last and installs as an update.
         versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 3
-        versionName = System.getenv("VERSION_NAME") ?: "6.0"
+        versionName = System.getenv("VERSION_NAME") ?: "7.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     // Permanent release signing key, supplied by CI from GitHub secrets.
@@ -69,4 +74,10 @@ dependencies {
     // QR encode/decode only; small, no network.
     implementation("com.google.zxing:core:3.5.3")
     testImplementation("junit:junit:4.13.2")
+    // Instrumented tests (androidTest): compile-checked in CI via
+    // assembleAndroidTest; they need a device/emulator to run.
+    androidTestImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test:core:1.6.1")
 }

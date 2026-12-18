@@ -104,7 +104,10 @@ object CarryStore {
     }
 
     private fun load(context: Context): List<Entry> {
-        val raw = prefs(context).getString(KEY_ENTRIES, "[]") ?: "[]"
+        // Vault-encrypted at rest like the rest of local storage;
+        // carried packets are ciphertext for encrypted chats, but
+        // their sender/recipient metadata is still worth protecting.
+        val raw = LocalVault.getString(prefs(context), PREFS, KEY_ENTRIES, "[]") ?: "[]"
         val array = try {
             JSONArray(raw)
         } catch (e: Exception) {
@@ -149,7 +152,123 @@ object CarryStore {
                     .put("airCount", entry.airCount)
             )
         }
-        prefs(context).edit().putString(KEY_ENTRIES, array.toString()).apply()
+        // Crash-safe (Phase 5): carried mail must survive a kill
+        // right after we accepted it, so commit, don't apply.
+        LocalVault.putString(
+            prefs(context), PREFS, KEY_ENTRIES, array.toString(),
+            commit = true
+        )
+    }
+
+    private fun prefs(context: Context) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+}
+
+/**
+ * Crash-safe outbox (Phase 5): an own message-bearing payload is
+ * persisted here (vault-encrypted, committed to disk) BEFORE it goes
+ * on air. The chat record itself is stored by the caller moments
+ * later and the 15-second retry loop owns long-term re-sends; this
+ * outbox covers the crash window in between — on the next start,
+ * entries younger than [KEEP_MS] are re-broadcast once (receivers
+ * dedupe by message uid) and then pruned. Media chunks are excluded:
+ * their stored media record already drives chunk retries.
+ */
+object OutboxStore {
+
+    private const val PREFS = "mesh_outbox"
+    private const val KEY_ENTRIES = "entries"
+    private const val MAX_ENTRIES = 50
+    private const val KEEP_MS = 10 * 60_000L
+
+    data class Entry(
+        val key: String,
+        val recipientId: String,
+        val payload: String,
+        val storedAt: Long
+    )
+
+    /** Persists [payload] for [recipientId] before broadcast. */
+    @Synchronized
+    fun add(context: Context, recipientId: String, payload: String) {
+        val now = System.currentTimeMillis()
+        val key = "$recipientId|${payload.hashCode()}"
+        val entries = load(context)
+            .filter { it.key != key && now - it.storedAt < KEEP_MS }
+            .toMutableList()
+        entries.add(Entry(key, recipientId, payload, now))
+        save(context, entries.takeLast(MAX_ENTRIES))
+    }
+
+    /** Entries to re-broadcast after a restart; clears them. */
+    @Synchronized
+    fun takeForRecovery(context: Context): List<Entry> {
+        val now = System.currentTimeMillis()
+        val entries = load(context).filter { now - it.storedAt < KEEP_MS }
+        save(context, emptyList())
+        return entries
+    }
+
+    /** Drops entries the normal retry loop has taken over. */
+    @Synchronized
+    fun prune(context: Context) {
+        val now = System.currentTimeMillis()
+        val entries = load(context)
+        val fresh = entries.filter { now - it.storedAt < KEEP_MS }
+        if (fresh.size != entries.size) save(context, fresh)
+    }
+
+    @Synchronized
+    fun clear(context: Context) = save(context, emptyList())
+
+    private fun load(context: Context): List<Entry> {
+        val raw = LocalVault.getString(prefs(context), PREFS, KEY_ENTRIES, "[]")
+            ?: "[]"
+        val array = try {
+            JSONArray(raw)
+        } catch (e: Exception) {
+            // Corrupt current copy: try the previous committed one.
+            val previous = LocalVault.getPreviousString(
+                prefs(context), PREFS, KEY_ENTRIES
+            ) ?: return emptyList()
+            try {
+                JSONArray(previous)
+            } catch (e2: Exception) {
+                return emptyList()
+            }
+        }
+        val result = mutableListOf<Entry>()
+        for (i in 0 until array.length()) {
+            val obj = array.optJSONObject(i) ?: continue
+            val payload = obj.optString("payload", "")
+            if (payload.isEmpty()) continue
+            result.add(
+                Entry(
+                    key = obj.optString("key", ""),
+                    recipientId = obj.optString("recipient", ""),
+                    payload = payload,
+                    storedAt = obj.optLong("storedAt", 0L)
+                )
+            )
+        }
+        return result
+    }
+
+    private fun save(context: Context, entries: List<Entry>) {
+        val array = JSONArray()
+        for (entry in entries) {
+            array.put(
+                JSONObject()
+                    .put("key", entry.key)
+                    .put("recipient", entry.recipientId)
+                    .put("payload", entry.payload)
+                    .put("storedAt", entry.storedAt)
+            )
+        }
+        LocalVault.putString(
+            prefs(context), PREFS, KEY_ENTRIES, array.toString(),
+            commit = true
+        )
     }
 
     private fun prefs(context: Context) =

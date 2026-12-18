@@ -21,23 +21,63 @@ contacts and messages.
 
 ## Language
 
-English and Myanmar (မြန်မာ) are built in. Settings → Language switches
-the whole app immediately; by default the app follows the phone
-(Myanmar system language → Myanmar, otherwise English).
+English, Myanmar (မြန်မာ), Urdu (اردو), Hindi (हिन्दी), Bengali (বাংলা)
+and Arabic (العربية) are built in — core UI translated, anything not
+yet translated falls back to English. Urdu and Arabic are
+right-to-left and the layout mirrors. Settings → Language switches the
+whole app immediately; by default the app follows the phone when its
+language is one of these, otherwise English.
 
-## Design (v5.0 — Liquid Glass)
+## Design (v6.3 — Liquid Glass v2, Phase 4)
 
 The whole UI uses an iOS 26-style Liquid Glass system: translucent glass
-cards, bubbles and sheets with a specular rim over an ambient aurora
-gradient, a floating glass tab bar with a sliding capsule, glossy
-gradient bubbles, and springy press/entrance motion. On Android 12+
-(API 31) glass sheets get a real backdrop blur; on older versions the
-same translucent material sits over the dimmed backdrop. Visual only —
-IDs, contacts, messages, keys and the wire protocol are untouched.
+cards, bubbles and sheets with a specular rim (bright top edge, faint
+bottom shadow edge, one consistent radii scale) over an ambient aurora
+gradient, and a floating glass tab bar with a spring-sliding capsule.
+On Android 12+ (API 31) glass sheets get a real window blur-behind and
+opening a chat plays a short RenderEffect blur pulse as the screen
+springs in; Android Views expose no true in-window backdrop blur for
+the tab/nav bars, so those keep the translucent material over the
+aurora. On older versions the same material sits over the dimmed
+backdrop — nothing breaks.
+
+Phase 4 adds, all visual/tactile only (IDs, contacts, messages, keys
+and the wire protocol are untouched, and there is still no INTERNET
+permission):
+
+- **Spring physics motion** — a damped-spring interpolator drives the
+  tab capsule, staggered list entrances, and directional bubble
+  entrances (outgoing from the right, incoming from the left). Opening
+  a chat zooms from the tapped row. System animations-off is honored.
+- **Haptics** — distinct taps for send, receive, reaction, long-press,
+  tab switch and a stronger SOS pattern. Settings toggle; the phone's
+  own touch-feedback setting is always respected.
+- **Living aurora** — the background blobs drift slowly and brighten
+  with real mesh activity (phones nearby + packets heard). It pauses
+  when the app is hidden, calms down in Balanced mode, and can be
+  turned off in Settings → Design.
+- **Per-chat themes & bubble styles** — seven wallpaper/accent presets
+  (Aurora, Ocean, Sunset, Forest, Violet, Rose, Mono) per chat from
+  the palette button in the chat header, plus global Glass / Gradient
+  / Solid bubble material. Stored on this phone only; your friend
+  keeps their own look.
+- **App icon variants** — blue (default), green, purple and dark
+  launcher icons via activity-aliases, switchable in Settings.
+- **Mesh radar** — the Nearby tab shows nearby phones as orbs on
+  signal-strength rings (closer = stronger signal; Bluetooth cannot
+  tell direction, so each phone keeps a fixed spot), with a blue pulse
+  when a packet arrives and a green hop dot when your phone relays
+  one onward.
+- **Onboarding** — first launch walks through how messages hop phone
+  to phone (animated), what the permissions are for, and inviting
+  friends by sharing the app's own APK file over Bluetooth — no
+  internet needed. Reopen it any time from Settings → "How Mesh
+  Messenger works"; existing installs are never forced through it.
 
 ## App flow (iOS-style UI)
 
-First launch shows an iOS-style welcome page, then profile setup: pick a
+First launch shows the animated how-it-works onboarding, then profile
+setup: pick a
 display name and see your Mesh ID (copy/share it from there). After that
 the app opens to an iMessage-style Messages list with search and a bottom
 tab bar — **Chats** and **Profile**. Tap the compose icon to add a contact
@@ -89,17 +129,23 @@ small fragments, so their maximum message length is much shorter.
   and nothing for the user to connect — but the message still travels as a
   Bluetooth signal. There is no way around that; it is physics, not an app
   limitation.
-- **Text only.** No voice, photos, or files yet.
+- **Media is small and slow.** Photos/voice notes exist since v6.2 but are
+  heavily compressed and can take minutes over Bluetooth (see Phase 3).
 - **Delivery is best-effort.** If no chain of phones connects sender and
   recipient, the message waits: undelivered messages keep retrying for
   24 hours (store-and-forward on the sender's phone), but there is no
   server to hold them forever.
-- Battery: continuous Bluetooth scanning/broadcasting uses noticeable
-  battery. That is the price of always listening during a shutdown.
+- Battery: Fast mode scanning/broadcasting uses noticeable battery.
+  Adaptive duty cycling (v7.0, on by default) rests the radio between
+  listening bursts when the screen is off and the mesh is quiet, but
+  always-listening still costs more than a normal messenger.
 
 ## Building
 
-Requirements: JDK 17, Android SDK (compileSdk 34), Gradle 8.9.
+Requirements: JDK 17, Android SDK (compileSdk 35), Gradle 8.9.
+Unit tests: `gradle testReleaseUnitTest` (CI runs them as a gate
+before building the APK; instrumented tests in `androidTest` are
+compile-checked in CI and need a device/emulator to run).
 
 ```bash
 gradle assembleDebug
@@ -111,37 +157,187 @@ publishes it as a GitHub Release (`MeshMessenger.apk`), and uploads it as
 the `MeshMessenger-apk` workflow artifact.
 
 Tech: native Android, Kotlin, plain Views, Material 3. minSdk 26,
-targetSdk 34. Contacts and messages are stored locally as JSON — no Room,
-no analytics, no tracking, no network calls of any kind.
+targetSdk 35 (Android 15, edge-to-edge handled in `SecureActivity`).
+Contacts and messages are stored locally as vault-encrypted JSON — no
+Room (see the v7.0 storage decision below), no analytics, no tracking,
+no network calls of any kind.
 
-## Encryption (Phase 2)
+## Security (v6.1 — Phase 2)
 
 Chats are end-to-end encrypted once both phones hold each other's public
 key — exchanged automatically in profile packets, or instantly by scanning
-a QR code (Profile → My QR Code / Scan QR Code).
+a QR code (Profile → My QR Code / Scan QR Code). IDs, contacts, messages
+and keys carry over from earlier versions; v6.1 still talks to older
+phones, which simply use the legacy encryption form below.
 
 - Each install generates a long-term **EC P-256** identity keypair. The
   private key lives in the **Android Keystore** (hardware-backed where
   supported) and never leaves the phone; a software-key fallback in
-  app-private storage covers devices without Keystore EC agreement.
-- Pairwise secret = **ECDH**, then **HKDF-SHA256** (info
-  `mesh-messenger-e2e-v1`) → AES-256 key. Every payload (messages,
-  reactions, edits, deletes, acks, read receipts, typing) is
-  **AES-256-GCM** with a random 12-byte IV. Relay phones forward
-  ciphertext only.
+  encrypted app-private storage covers devices without Keystore EC
+  agreement.
+- **Forward secrecy (pairwise).** Each phone also keeps a rotating
+  ephemeral keypair (new epoch about every 7 days, or on demand in
+  Settings → Security → Rotate encryption keys now; the previous epoch
+  is kept about 7 more days so carried messages still arrive, then
+  deleted). Message-bearing payloads to a v2 contact are encrypted with
+  a per-direction symmetric hash-chain ratchet seeded from an epoch root
+  that mixes long-term and ephemeral ECDH (X3DH-style), so every payload
+  gets a fresh AES-256-GCM key and old keys are deleted as the chain
+  advances. Short payloads are padded to a 128-byte size bucket.
+  Honest guarantee: a past message stays protected even if both
+  long-term keys are later extracted, **once** the chain has advanced
+  past it and both sides' ephemeral keys for its epoch have been
+  rotated away and deleted. Before that deletion, a full device
+  compromise can still recompute the current epoch. Healing after a
+  compromise happens at epoch rotation (both sides), not per message —
+  there is no per-message DH ratchet. Typing/ack/read payloads and
+  chats with older versions use the legacy static ECDH + HKDF +
+  AES-256-GCM form and do not get forward secrecy.
 - **Group chats** use a random 256-bit group key, distributed to each
   member inside the pairwise-encrypted channel (invites queue until the
   member's key is known — the key is never sent in plaintext). Removing
-  a member rotates the group key.
-- Each chat shows its honest state: 🔒 encrypted, or "not yet encrypted"
-  before keys arrive. Contact info shows a **safety number** to compare
-  in person; a changed key raises a visible warning.
+  a member rotates the group key. When every member runs v6.1+, each
+  group payload also derives a per-sender, per-message key from the
+  group key. That is key separation, **not** group forward secrecy: any
+  holder of the group key can re-derive past group message keys. Real
+  group forward secrecy needs sender-key distribution/rotation to
+  possibly-offline members and is deferred rather than faked.
+- **Encrypted local storage.** Contacts, messages, groups, group keys,
+  ratchet state, identity, carried packets and the app-lock PIN hash
+  are stored AES-256-GCM-encrypted under an Android Keystore key
+  (`allowBackup=false` as before). Existing plaintext data migrates
+  automatically on first launch. If a phone's Keystore is unavailable,
+  storage falls back to the previous plaintext form so data is never
+  lost — at-rest encryption then does not apply on that phone. The
+  local profile photo file is not encrypted.
+- **App lock** (Settings → Security): PIN (salted PBKDF2 hash) and/or
+  the phone's device credential, locking after a chosen time away.
+  With the lock on, notifications hide sender and content. It is a UI
+  gate, not PIN-based encryption, and there is no in-app PIN recovery.
+- **Screenshot protection** (optional, off by default): blocks
+  screenshots/recording and blanks the Recents preview.
+- **Disappearing messages:** per-chat timer (5 minutes – 7 days) set
+  from chat info or the chat-list long-press menu, carried with every
+  message so both phones delete their copy. The receiver's timer
+  starts at receipt; copies already carried by relay phones cannot be
+  recalled, and an older version on the other phone will not expire
+  its copy.
+- **Verified contacts:** contact info shows a **safety number** to
+  compare in person and lets you mark the contact verified. If a
+  contact's long-term key changes, the chat shows a warning and the
+  verified mark is cleared until you acknowledge/re-verify. Ephemeral
+  rotation alone raises no warning.
+- **Panic wipe** (Settings → Danger zone, double confirmation):
+  destroys messages, contacts, groups, keys, ratchet state, settings
+  and the Mesh ID itself, deletes the Keystore keys so leftover
+  ciphertext is dead, and returns to the welcome screen. Copies on
+  other phones cannot be recalled.
 
-Limitations, honestly: **no forward secrecy / ratchet yet** — if a
-long-term private key were extracted, past messages to that contact could
-be decrypted. **Metadata is visible** to relay phones (sender/recipient
-Mesh IDs, timing, size); only content is encrypted. Profile packets
-(name, about, public key) are plaintext by design.
+Limitations, honestly: **metadata is still visible** to relay phones
+(sender/recipient Mesh IDs, timing, size bucket) and profile packets
+(name, about, public + ephemeral keys) are plaintext bootstrap.
+**Sealed sender is deferred**: the packet header's sender/recipient IDs
+are what relay dedup, smart routing and store-carry-forward key on, and
+sealing the sender without a server would need rotating pseudonyms plus
+trial decryption that would break those mechanisms as built. Partial
+mitigations in place: random packet/message IDs on every send and
+retry, and size-bucket padding. New security strings are English-only
+for now; Myanmar falls back to English for them until translated.
+
+
+## Messenger complete (v6.2 — Phase 3)
+
+Everything below works offline over the same mesh, installs over v6.1
+keeping the Mesh ID, contacts, messages and keys, and still declares no
+`INTERNET` permission. Older phones ignore the new payload types and
+keep relaying/carrying them for newer phones.
+
+- **Photos.** Picked via the system photo picker (no storage
+  permission), downscaled to at most 640px and JPEG-compressed to at
+  most **48 KB**, with an optional caption. A tiny preview rides in the
+  first chunk so the receiver sees something while the rest arrives,
+  with "receiving n of m parts" progress. **Honest transfer reality:**
+  one wire payload fragments into at most 16 BLE advertisements
+  (~220 payload bytes each on extended-advertising phones), so a photo
+  is sent as ~30–40 separately encrypted chunk messages, paced onto
+  the air. Expect **minutes over Bluetooth**, longer through relays or
+  retries; Wi-Fi Aware peers make it much faster. Phones without BLE
+  extended advertising cannot send media at all (the app says so);
+  text still works there. Direct/group media is end-to-end encrypted
+  like text; the receiver acks only the completed file and the sender
+  re-sends chunks on a slow retry until then.
+- **Voice notes.** Recorded in-app (microphone permission asked only
+  when recording), AMR-NB speech codec, **20 seconds / 40 KB max**,
+  played back by tapping the bubble. Same chunking and timing as
+  photos.
+- **Stickers.** Built-in offline emoji sticker packs rendered large.
+  Nothing is transferred but the emoji itself.
+- **Polls.** Question plus 2–6 options in direct/group chats; tap to
+  vote, one vote per person, changing your vote moves it, results
+  tally live as votes arrive over the mesh.
+- **Location sharing.** GPS fix from the phone (fine-location
+  permission asked in-context; no internet, no map tiles). The bubble
+  shows coordinates, tap copies them and offers a maps app if one is
+  installed.
+- **Contact cards.** Send your own card or a contact's (name, Mesh ID,
+  public key); tapping a received card adds that contact, encrypted
+  from the first message when the card carried a key.
+- **Channels / broadcast announcements.** One owner posts **signed**
+  announcements (separate EC signing key, pinned by receivers on first
+  sight; announcements signed by another key are dropped) to a
+  mesh-wide broadcast address every phone relays. Anyone who hears a
+  channel can subscribe for notifications; unsubscribed channels still
+  collect announcements silently and can be archived/deleted. Channel
+  posts are **not encrypted** — they are public announcements — and
+  show "Sent", never "Delivered" (no ack storm). Text announcements
+  also get a copy addressed to each of the owner's contacts for
+  store-carry-forward; media announcements are broadcast-only and are
+  not retried, so a photo announcement can be missed by phones that
+  were away.
+- **SOS / emergency.** One tap (compose menu, Nearby tab, or chat
+  attachment) sends an emergency message to every contact (encrypted
+  where a key is held, retried until acked) **and** a plaintext
+  broadcast every nearby phone hears and relays at once. A recent
+  last-known location is attached when location permission was already
+  granted; SOS never waits on a permission dialog or GPS fix, so it
+  may go out without location. Receivers see it in the sender's chat
+  with an SOS notification; unknown senders are added as contacts.
+- **Drafts** are saved per chat as you type and shown in the chat
+  list. **Starred messages**: long-press to star; a Starred filter
+  chip and a starred-messages list (compose menu) collect them.
+  **Scheduled messages** send at the chosen time from the mesh
+  service loop (checked every 15 seconds) while the app/service runs;
+  if the phone was off, they send late on next start, never silently
+  dropped. Long-press a scheduled message to send now or cancel.
+- **Chat folders / filters.** Filter chips above the chat list:
+  All / Unread / Groups / Starred, plus custom folders (long-press a
+  chat → Move to folder). **Global search** matches message text
+  across chats and understands `from:name`, `type:photo|voice|poll|
+  location|sticker|contact|sos|text`, `after:YYYY-MM-DD` and
+  `before:YYYY-MM-DD` filters.
+- **Encrypted backup export/import** (Settings → Backup). One file
+  via the system file picker, encrypted with a user passphrase
+  (PBKDF2-HMAC-SHA256, 210k iterations → AES-256-GCM). It contains the
+  **Mesh ID**, name/about, contacts, groups including group keys,
+  channels, messages (including media, starred and scheduled), drafts
+  and settings — restoring keeps the same Mesh ID. Anyone with the
+  file **and** passphrase can restore that history; there is no
+  passphrase recovery. Not included: the app-lock PIN, ratchet/
+  ephemeral state (chats re-key from fresh profiles after restore),
+  and the Android Keystore identity private key, which is
+  non-exportable by design — restoring such a backup on another phone
+  keeps the Mesh ID but generates a fresh identity key, so contacts
+  see the normal key-change warning and should re-verify safety
+  numbers. A software-fallback identity key, when one exists, does
+  travel inside the encrypted backup. Channel signing keys travel
+  too when present; if they cannot, subscribers will drop new
+  announcements signed by the replacement key.
+- New permissions, both in-context only: `RECORD_AUDIO` (voice notes)
+  and uncapped `ACCESS_FINE_LOCATION` (location/SOS on Android 13+;
+  previously capped at Android 12 for Wi-Fi Aware). Denying either
+  disables only that feature.
+- New Phase 3 strings are English-only for now; Myanmar falls back to
+  English for them until translated.
 
 ## Speed (v4.1)
 
@@ -187,3 +383,89 @@ for Balanced mode (250ms advertising, balanced scanning, 300ms rotation).
 Honest limits remain: Wi-Fi Aware needs hardware support and the nearby-
 devices/location permission, and no radio means no message — country-wide
 reach still needs user density.
+
+## Battery, scale, release (v7.0 — Phase 5)
+
+All five phases complete. IDs, contacts, messages, keys and the wire
+protocol are unchanged (profile packets gained one trailing
+app-version field older versions ignore); v7.0 installs over v6.3 as
+an update and still talks to older phones.
+
+- **Adaptive duty cycling** (Settings → Battery, on by default). The
+  radio plan follows permission-free signals only — screen on/off,
+  charging, battery level, time of day, recent packets addressed to
+  this phone, neighbour density, unsent mail waiting. No
+  activity-recognition or motion permission. Screen on / charging /
+  live conversation = Fast or Balanced exactly as before. Screen off
+  and idle = **Saver** (10s listening / 20s asleep, low-power scan,
+  ~1s advertising interval). Night + long idle, or battery ≤15% =
+  **Deep saver** (8s / 52s, Wi-Fi Aware rested too). Unsent mail never
+  deep-sleeps except on a dying battery, and any send or packet for
+  you wakes the radio immediately. Honest trade-off: in saver modes
+  an incoming message can wait for the next listening burst (up to
+  ~20s in Saver, ~52s in Deep saver) — that delay is the battery
+  saving. Relay traffic for other people does not count as activity,
+  so a busy crowd cannot keep your radio awake all night.
+- **Battery saver toggle** forces Saver even with the screen on.
+  Settings shows the current radio mode and battery level live.
+- **Per-device BLE tuning.** Fragment size now respects a conservative
+  vendor quirk table (some Xiaomi/Huawei/Oppo-class stacks and
+  pre-Android-9 extended advertising get smaller fragments up front),
+  and if advertising actually fails with DATA_TOO_LARGE /
+  INTERNAL_ERROR the cap steps down a tier (220→180→160→120→60→legacy
+  8) and is remembered for that phone. Settings → Radio shows the
+  phone's real capabilities (extended advertising, max data length,
+  fragment size, multiple advertisements, offloaded scan
+  filtering/batching, 2M/Coded PHY) and a reset for learned tuning.
+- **Crash-safe queue.** Own message payloads are committed to a
+  vault-encrypted outbox on disk *before* going on air; after a crash
+  or kill they re-broadcast once on next start (receivers dedupe by
+  message uid). All store/carry writes now `commit()` instead of
+  async `apply()`, and each committed value keeps its previous copy:
+  if a stored JSON value is ever corrupt, startup recovers the
+  previous copy instead of treating it as empty and overwriting it.
+- **Version gossip, no internet update check.** Profile packets carry
+  the app version; Nearby shows each contact's version and, when a
+  nearby phone runs a newer Mesh Messenger, prompts you to ask them
+  to share the APK file (it installs as an update, keeping your ID
+  and chats). There is deliberately no online update check — the app
+  still has no INTERNET permission.
+- **Languages.** Urdu, Hindi, Bengali and Arabic core UI added
+  (93 strings each; the rest fall back to English), RTL mirroring for
+  Urdu/Arabic, language picker extended.
+- **Android 15.** compileSdk/targetSdk 35, AGP 8.7.3, CI installs
+  android-35/build-tools 35. Edge-to-edge insets (system bars, cutout,
+  keyboard) are applied in `SecureActivity`. targetSdk 36 is deferred:
+  it would also need 16 KB page-size verification of native libraries
+  (ZXing is pure Java; AndroidX/Material ship .so files) on a real
+  device, which cannot be verified from CI alone.
+- **Tests.** New unit tests for duty-cycle decisions, BLE caps,
+  version compare, wire framing and packet fragmentation join the
+  existing crypto/ratchet/backup/routing suites; CI runs
+  `testReleaseUnitTest` as a gate before assembling the APK and
+  compile-checks the new instrumented tests (`androidTest`, including
+  a no-INTERNET-permission assertion) via `assembleReleaseAndroidTest`.
+  Crypto tests use the pure cores (`Ratchet`, `BackupCrypto`,
+  `ChannelSigning`) — `Crypto.kt` itself uses `android.util.Base64`
+  and Keystore, so it is covered on-device, not on the JVM.
+- **Store readiness (not submitted).** `docs/store-listing.md`,
+  `docs/privacy-policy.md`, `docs/data-safety.md` and
+  `docs/fdroid-metadata.yml` are ready-to-use drafts. Blockers that
+  are the owner's call: a LICENSE file (repo has none; F-Droid
+  requires a FOSS license), store screenshots/feature graphic, a
+  hosted privacy-policy URL, Play developer account + testing track,
+  and a Gradle wrapper or pinned recipe for F-Droid's source build.
+  F-Droid-signed builds would not install over the GitHub-signed APK
+  (different signature) — pick one source per phone.
+- **Room migration: deliberately deferred.** The vault-encrypted JSON
+  store works, survives upgrades, and is now crash-safe with
+  previous-copy recovery. Room would need kapt/ksp code generation
+  and a full data migration of every store key (contacts, messages,
+  groups, channels, ratchet-adjacent state) with no compiler available
+  during development to verify it — a botched migration risks the
+  exact data (Mesh ID, keys, chats) this app promises to preserve,
+  for a query-performance benefit the current data sizes (whole-JSON
+  reads, throttled writes) do not need yet. Revisit if message counts
+  grow to where whole-file JSON rewrites measurably jank; the
+  migration path then is: add Room beside the JSON store, dual-write,
+  verify counts, then cut over — never a flag-day replace.

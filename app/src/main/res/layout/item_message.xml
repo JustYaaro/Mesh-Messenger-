@@ -60,6 +60,17 @@
             android:textSize="14sp"
             android:visibility="gone" />
 
+        <ImageView
+            android:id="@+id/messageImage"
+            android:layout_width="220dp"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="3dp"
+            android:adjustViewBounds="true"
+            android:elevation="3dp"
+            android:maxHeight="280dp"
+            android:scaleType="centerCrop"
+            android:visibility="gone" />
+
         <TextView
             android:id="@+id/messageText"
             android:layout_width="wrap_content"

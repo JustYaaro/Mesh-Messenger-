@@ -1,6 +1,10 @@
 package com.justyaaro.meshmessenger
 
+import android.animation.TimeInterpolator
+import android.animation.ValueAnimator
 import android.app.Activity
+import android.app.ActivityOptions
+import android.app.Dialog
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Canvas
@@ -10,24 +14,41 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.RadialGradient
+import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.graphics.drawable.Drawable
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings as SystemSettings
 import android.view.MotionEvent
 import android.view.View
-import android.view.animation.OvershootInterpolator
+import android.view.WindowManager
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
- * iOS 26 "Liquid Glass" visual system.
+ * Liquid Glass visual system, v2 (Phase 4).
  *
- * Glass surfaces themselves are XML layer-list drawables (translucent fill,
- * bright rim stroke, top specular sheen) so they render identically on
- * every Android version from minSdk 26 up. On API 31+ glass sheets also
- * get a real backdrop blur behind them (see values-v31/themes.xml); on
- * older versions the same translucent material sits over the dimmed
- * backdrop — no broken fallback, just no live blur.
+ * Glass surfaces are XML layer-list drawables (translucent fill, bright
+ * specular rim, top sheen, faint bottom shadow edge) so they render
+ * identically from minSdk 26 up. Real backdrop blur: on API 31+ glass
+ * sheets use window blur-behind (values-v31/themes.xml, reinforced by
+ * [blurBehind] for dialogs we show), and chat-open plays a short
+ * RenderEffect blur pulse over the incoming screen. Android Views
+ * expose no true in-window backdrop blur for the tab/nav bars —
+ * RenderEffect there would blur the bar's own content — so those keep
+ * the translucent material + specular rim over the aurora, which is
+ * the honest feasible equivalent. Older versions get the same
+ * material over the dimmed backdrop; nothing breaks.
  *
- * This object supplies the two things XML can't: the ambient aurora
- * gradient the glass refracts, and the springy motion.
+ * Radii scale, used consistently: sheet 30dp, tab bar 34dp (capsule
+ * pill), cards/rows 24dp, bubbles 22dp with a 7dp tail corner,
+ * chips/buttons pill.
+ *
+ * This object also supplies what XML can't: the animated aurora the
+ * glass refracts, spring motion, and activity transitions.
  */
 object Glass {
 
@@ -35,19 +56,44 @@ object Glass {
         (context.resources.configuration.uiMode and
             Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
 
+    /** True when the user turned system animations off. */
+    fun reducedMotion(context: Context): Boolean = try {
+        SystemSettings.Global.getFloat(
+            context.contentResolver,
+            SystemSettings.Global.ANIMATOR_DURATION_SCALE, 1f
+        ) == 0f
+    } catch (e: Exception) {
+        false
+    }
+
+    /** Damped-spring easing (see SpringMath); overshoots, then settles. */
+    class SpringInterpolator : TimeInterpolator {
+        override fun getInterpolation(input: Float): Float =
+            SpringMath.value(input)
+    }
+
+    val spring: TimeInterpolator = SpringInterpolator()
+
     /**
-     * Paints the aurora behind an activity and makes the system bars
-     * transparent so the gradient runs edge to edge. [subtle] is the chat
-     * variant: same aurora, stronger scrim, so bubbles stay readable.
+     * Paints the aurora behind an activity. [subtle] is the chat
+     * variant (stronger scrim so bubbles stay readable); [theme] is
+     * the per-chat wallpaper preset. Returns the drawable so the
+     * caller can animate it with [AuroraAnimator].
      */
-    fun applyAurora(activity: Activity, subtle: Boolean = false) {
-        activity.window.setBackgroundDrawable(AuroraDrawable(isDark(activity), subtle))
+    fun applyAurora(
+        activity: Activity,
+        subtle: Boolean = false,
+        theme: ChatTheme = ChatTheme.AURORA
+    ): AuroraDrawable {
+        val drawable = AuroraDrawable(isDark(activity), subtle, theme)
+        activity.window.setBackgroundDrawable(drawable)
+        return drawable
     }
 
     /**
-     * Springy press feedback: shrink a touch while pressed, overshoot
-     * back on release. Returns false from the touch listener so clicks,
-     * long-presses and ripples keep working exactly as before.
+     * Springy press feedback: shrink a touch while pressed, spring
+     * back on release. Returns false from the touch listener so
+     * clicks, long-presses and ripples keep working exactly as before.
      */
     fun pressable(view: View, scale: Float = 0.96f) {
         view.setOnTouchListener { v, event ->
@@ -55,30 +101,238 @@ object Glass {
                 MotionEvent.ACTION_DOWN -> v.animate()
                     .scaleX(scale).scaleY(scale).setDuration(110).start()
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> v.animate()
-                    .scaleX(1f).scaleY(1f).setDuration(260)
-                    .setInterpolator(OvershootInterpolator(2.2f)).start()
+                    .scaleX(1f).scaleY(1f).setDuration(320)
+                    .setInterpolator(spring).start()
             }
             false
         }
     }
 
-    /** Fade + rise entrance (message bubbles, sheet content). */
-    fun entrance(view: View) {
+    /**
+     * Spring entrance: fade + rise + optional slide from [fromX] px
+     * (negative = from the left, for incoming bubbles; positive = from
+     * the right, for outgoing). No-op transforms under reduced motion.
+     */
+    fun entrance(view: View, fromX: Float = 0f) {
+        if (reducedMotion(view.context)) {
+            view.alpha = 1f
+            view.translationX = 0f
+            view.translationY = 0f
+            view.scaleX = 1f
+            view.scaleY = 1f
+            return
+        }
         view.alpha = 0f
         view.translationY = 26f
-        view.animate().alpha(1f).translationY(0f).setDuration(320)
-            .setInterpolator(OvershootInterpolator(1.1f)).start()
+        view.translationX = fromX
+        view.scaleX = 0.94f
+        view.scaleY = 0.94f
+        view.animate().alpha(1f).translationY(0f).translationX(0f)
+            .scaleX(1f).scaleY(1f).setDuration(420)
+            .setInterpolator(spring).start()
+    }
+
+    /** Staggered list entrance; [index] capped so long lists stay snappy. */
+    fun stagger(view: View, index: Int) {
+        if (reducedMotion(view.context) || index > 10) {
+            view.alpha = 1f
+            view.translationY = 0f
+            return
+        }
+        view.alpha = 0f
+        view.translationY = 34f
+        view.animate().alpha(1f).translationY(0f)
+            .setStartDelay(index.coerceAtLeast(0) * 45L)
+            .setDuration(460).setInterpolator(spring).start()
+    }
+
+    // ---------------------------------------------------------- blur v2
+
+    /**
+     * Reinforces window blur-behind on a dialog (API 31+). The theme
+     * already requests it; setting it programmatically too keeps the
+     * radius consistent if a dialog uses a different theme. No-op
+     * below API 31, where the translucent sheet + dim is the fallback.
+     */
+    fun blurBehind(dialog: Dialog, radiusDp: Int = 32) {
+        if (Build.VERSION.SDK_INT < 31) return
+        try {
+            val window = dialog.window ?: return
+            val density = dialog.context.resources.displayMetrics.density
+            window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+            val params = window.attributes
+            params.blurBehindRadius = (radiusDp * density).toInt()
+            window.attributes = params
+        } catch (e: Exception) {
+            // Blur is decoration; the sheet still shows without it.
+        }
     }
 
     /**
-     * Ambient aurora: soft blue / violet / teal blobs over a pale (light)
-     * or deep-navy (dark) base, plus a readability scrim. Static — drawn
-     * once per resize, no continuous animation, no battery cost.
+     * Short RenderEffect blur pulse (API 31+): the screen starts
+     * frosted and sharpens as it springs in — the glass "focusing"
+     * feel. Always clears the effect at the end; no-op on older
+     * versions or under reduced motion.
+     */
+    fun blurPulse(view: View) {
+        if (Build.VERSION.SDK_INT < 31 || reducedMotion(view.context)) return
+        try {
+            val animator = ValueAnimator.ofFloat(22f, 0f)
+            animator.duration = 340L
+            animator.addUpdateListener { animation ->
+                val radius = (animation.animatedValue as Float)
+                    .coerceAtLeast(0.1f)
+                view.setRenderEffect(
+                    RenderEffect.createBlurEffect(
+                        radius, radius, Shader.TileMode.CLAMP
+                    )
+                )
+            }
+            animator.addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    view.setRenderEffect(null)
+                }
+
+                override fun onAnimationCancel(animation: android.animation.Animator) {
+                    view.setRenderEffect(null)
+                }
+            })
+            animator.start()
+        } catch (e: Exception) {
+            view.setRenderEffect(null)
+        }
+    }
+
+    // ------------------------------------------------------ transitions
+
+    /**
+     * Chat-open transition: zoom from the tapped row when we have it
+     * (the closest low-risk stand-in for a shared-element transition —
+     * no window-content-transition plumbing that could break the
+     * app-lock or screenshot-protection paths), else a springy
+     * scale/fade. Pass the result as the startActivity options bundle.
+     */
+    fun openChatOptions(activity: Activity, source: View?): Bundle? {
+        if (reducedMotion(activity)) return null
+        return try {
+            if (source != null && source.width > 0 && source.height > 0) {
+                ActivityOptions.makeScaleUpAnimation(
+                    source, 0, 0, source.width, source.height
+                ).toBundle()
+            } else {
+                ActivityOptions.makeCustomAnimation(
+                    activity, R.anim.chat_enter, R.anim.chat_exit
+                ).toBundle()
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** Matching close transition; call right after finish(). */
+    fun closeTransition(activity: Activity) {
+        if (reducedMotion(activity)) return
+        try {
+            if (Build.VERSION.SDK_INT >= 34) {
+                activity.overrideActivityTransition(
+                    Activity.OVERRIDE_TRANSITION_CLOSE,
+                    R.anim.chat_close_enter, R.anim.chat_close_exit
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                activity.overridePendingTransition(
+                    R.anim.chat_close_enter, R.anim.chat_close_exit
+                )
+            }
+        } catch (e: Exception) {
+            // Default transition is fine.
+        }
+    }
+
+    // ----------------------------------------------------------- aurora
+
+    /**
+     * Drives an [AuroraDrawable]: slow blob drift, brightness from
+     * mesh activity (peers + recent packets). Battery-aware: runs
+     * only between [start]/[stop] (call from onResume/onPause), frame
+     * interval stretches in Balanced mode, and it does nothing at all
+     * when the user disabled animated aurora or system animations.
+     */
+    class AuroraAnimator(
+        private val activity: Activity,
+        private val drawable: AuroraDrawable
+    ) {
+        private val handler = Handler(Looper.getMainLooper())
+        private var running = false
+        private var peers = 0
+        private var packets = 0
+        private var lastTickMs = 0L
+
+        private val tick = object : Runnable {
+            override fun run() {
+                if (!running) return
+                val now = System.currentTimeMillis()
+                val dt = (now - lastTickMs).coerceIn(0L, 500L)
+                lastTickMs = now
+                val fast = Settings.fastMode(activity)
+                val intensity = AuroraMath.intensity(peers, packets, fast)
+                drawable.intensity = intensity
+                // Drift speed follows intensity: a busy mesh breathes
+                // faster, an empty one barely moves.
+                drawable.phase += dt / 1000f * (0.25f + 0.75f * intensity)
+                drawable.invalidateSelf()
+                if (drawable.callback == null) {
+                    activity.window.decorView.invalidate()
+                }
+                handler.postDelayed(
+                    this, AuroraMath.frameIntervalMs(intensity, fast)
+                )
+            }
+        }
+
+        /** Latest mesh activity; cheap to call on every engine event. */
+        fun setActivity(peerCount: Int, packetsLastMinute: Int) {
+            peers = peerCount
+            packets = packetsLastMinute
+        }
+
+        fun start() {
+            if (running) return
+            if (!Settings.animatedAurora(activity) ||
+                reducedMotion(activity)
+            ) {
+                // Static aurora, but still tint by current activity once.
+                drawable.intensity = AuroraMath.intensity(
+                    peers, packets, Settings.fastMode(activity)
+                )
+                drawable.invalidateSelf()
+                return
+            }
+            running = true
+            lastTickMs = System.currentTimeMillis()
+            handler.post(tick)
+        }
+
+        fun stop() {
+            running = false
+            handler.removeCallbacks(tick)
+        }
+    }
+
+    /**
+     * Ambient aurora: soft theme-colored blobs over a pale (light) or
+     * deep-navy (dark) base, plus a readability scrim. [phase] drifts
+     * the blobs; [intensity] (0..1, from mesh activity) scales their
+     * alpha and drift. Static when nobody advances the phase.
      */
     class AuroraDrawable(
         private val dark: Boolean,
-        private val subtle: Boolean
+        private val subtle: Boolean,
+        private val theme: ChatTheme = ChatTheme.AURORA
     ) : Drawable() {
+
+        var phase: Float = 0f
+        var intensity: Float = 0.35f
 
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
 
@@ -104,20 +358,38 @@ object Glass {
             )
             canvas.drawRect(0f, 0f, w, h, paint)
 
-            // Aurora blobs the glass can refract.
-            val strength = if (subtle) 0.55f else 1f
-            blob(canvas, w * 0.08f, h * 0.04f, w * 0.85f,
-                if (dark) 0xFF0A84FF.toInt() else 0xFF5AC8FA.toInt(),
-                (if (dark) 120 else 105) * strength)
-            blob(canvas, w * 0.98f, h * 0.16f, w * 0.8f,
-                if (dark) 0xFF7D3CFF.toInt() else 0xFFAF52DE.toInt(),
-                (if (dark) 105 else 80) * strength)
-            blob(canvas, w * 0.02f, h * 0.88f, w * 0.9f,
-                if (dark) 0xFF0E7C86.toInt() else 0xFF64D2FF.toInt(),
-                (if (dark) 95 else 90) * strength)
-            blob(canvas, w * 0.95f, h * 0.96f, w * 0.75f,
-                if (dark) 0xFF1440A8.toInt() else 0xFF8FB8FF.toInt(),
-                (if (dark) 110 else 95) * strength)
+            // Aurora blobs the glass can refract. Alpha and drift
+            // follow mesh activity via intensity; subtle (chat) keeps
+            // them quieter so bubbles stay readable.
+            val blobs = theme.blobs(dark)
+            val strength = (if (subtle) 0.55f else 1f) *
+                (0.72f + 0.5f * intensity.coerceIn(0f, 1f))
+            val drift = AuroraMath.driftPx(w, intensity)
+            val baseAlpha = if (dark) 115 else 95
+            blob(
+                canvas,
+                w * 0.08f + sin(phase) * drift,
+                h * 0.04f + cos(phase * 0.8f) * drift,
+                w * 0.85f, blobs[0], baseAlpha * strength
+            )
+            blob(
+                canvas,
+                w * 0.98f + cos(phase * 0.7f) * drift,
+                h * 0.16f + sin(phase * 0.9f) * drift,
+                w * 0.8f, blobs[1], (baseAlpha - 12) * strength
+            )
+            blob(
+                canvas,
+                w * 0.02f + sin(phase * 0.6f + 2f) * drift,
+                h * 0.88f + cos(phase * 0.75f) * drift,
+                w * 0.9f, blobs[2], (baseAlpha - 18) * strength
+            )
+            blob(
+                canvas,
+                w * 0.95f + cos(phase * 0.85f + 1f) * drift,
+                h * 0.96f + sin(phase * 0.65f) * drift,
+                w * 0.75f, theme.accentEnd, (baseAlpha - 6) * strength
+            )
 
             // Readability scrim over the aurora.
             paint.shader = null

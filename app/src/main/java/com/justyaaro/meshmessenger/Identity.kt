@@ -24,10 +24,20 @@ object Identity {
     private const val KEY_WELCOME_SEEN = "welcome_seen"
     private const val KEY_ABOUT = "my_about"
 
-    /** True if an ID was already generated on an earlier launch (does not create one). */
-    fun hasId(context: Context): Boolean =
+    private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY_ID, null)?.length == ID_LENGTH
+
+    // Identity strings are vault-encrypted at rest (LocalVault);
+    // legacy plaintext values migrate on first write / sweep.
+    private fun get(context: Context, key: String): String? =
+        LocalVault.getString(prefs(context), PREFS, key, null)
+
+    private fun put(context: Context, key: String, value: String) {
+        LocalVault.putString(prefs(context), PREFS, key, value)
+    }
+
+    /** True if an ID was already generated on an earlier launch (does not create one). */
+    fun hasId(context: Context): Boolean = get(context, KEY_ID)?.length == ID_LENGTH
 
     fun welcomeSeen(context: Context): Boolean =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -40,33 +50,38 @@ object Identity {
 
     /** Returns the stored ID (8 chars, no dash), generating it once if needed. */
     fun myId(context: Context): String {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val existing = prefs.getString(KEY_ID, null)
+        val existing = get(context, KEY_ID)
         if (existing != null && existing.length == ID_LENGTH) return existing
         val random = SecureRandom()
         val id = buildString {
             repeat(ID_LENGTH) { append(ALPHABET[random.nextInt(ALPHABET.length)]) }
         }
-        prefs.edit().putString(KEY_ID, id).apply()
+        put(context, KEY_ID, id)
         return id
     }
 
-    fun myName(context: Context): String =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY_NAME, "") ?: ""
+    fun myName(context: Context): String = get(context, KEY_NAME) ?: ""
 
     fun setMyName(context: Context, name: String) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putString(KEY_NAME, name.trim()).apply()
+        put(context, KEY_NAME, name.trim())
     }
 
-    fun myAbout(context: Context): String =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY_ABOUT, "") ?: ""
+    fun myAbout(context: Context): String = get(context, KEY_ABOUT) ?: ""
 
     fun setMyAbout(context: Context, about: String) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putString(KEY_ABOUT, about.trim().take(140)).apply()
+        put(context, KEY_ABOUT, about.trim().take(140))
+    }
+
+    /**
+     * Restores identity from an encrypted backup (see Backup). The
+     * Mesh ID is kept exactly, so contacts can still reach this
+     * phone at the same address after a restore.
+     */
+    fun restore(context: Context, id: String, name: String, about: String) {
+        if (id.length == ID_LENGTH) put(context, KEY_ID, id)
+        put(context, KEY_NAME, name.trim().take(60))
+        put(context, KEY_ABOUT, about.trim().take(140))
+        markWelcomeSeen(context)
     }
 
     /** "K7X29QPD" -> "K7X2-9QPD" for display. */

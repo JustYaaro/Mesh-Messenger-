@@ -1,0 +1,61 @@
+# F-Droid metadata draft (fdroiddata format).
+# Copy to metadata/com.justyaaro.meshmessenger.yml in a fdroiddata fork
+# when submitting. Not submitted anywhere yet.
+#
+# Open items before submission:
+# - F-Droid builds from source with their Gradle; this repo pins
+#   Gradle 8.9 in CI but does not commit the Gradle wrapper. Either
+#   commit the wrapper or confirm the fdroid build recipe's gradle
+#   version works (AGP 8.7.3 needs Gradle 8.9+, JDK 17).
+# - versionCode in CI is run-number based; F-Droid needs a stable
+#   versionCode per tagged release. Tag releases and set VERSION_CODE
+#   deterministically for the fdroid build, or use UpdateCheckMode
+#   with the versionCode from the APK.
+# - Screenshots/feature graphic go in fastlane/metadata/android/en-US/
+#   in the app repo (F-Droid reads them from there).
+
+Categories:
+  - Internet
+  - Messaging
+License: GPL-3.0-or-later  # BLOCKER: repo has no LICENSE file yet.
+# F-Droid requires a FOSS license; owner must add one (and this field
+# must match it) before submission.
+AuthorName: JustYaaro
+SourceCode: https://github.com/JustYaaro/Mesh-Messenger-
+IssueTracker: https://github.com/JustYaaro/Mesh-Messenger-/issues
+
+AutoName: Mesh Messenger
+
+Description: |-
+    Offline mesh messaging over Bluetooth LE. No internet, no server,
+    no sign-up: your phone creates its own Mesh ID and messages relay
+    phone-to-phone through other Mesh Messenger phones nearby, with
+    store-carry-forward for when sender and recipient are never in
+    range at the same time.
+
+    The app does not declare the INTERNET permission, so it cannot use
+    the internet even when one is available.
+
+    End-to-end encrypted chats with forward secrecy, groups, channels,
+    photos, voice notes, location, polls, SOS, encrypted local backup,
+    app lock and panic wipe. Adaptive battery duty cycling. English,
+    Myanmar, Urdu, Hindi, Bengali and Arabic.
+
+    Honest limits: messages reach only as far as nearby Mesh Messenger
+    phones can relay them, and Bluetooth must stay on.
+
+RepoType: git
+Repo: https://github.com/JustYaaro/Mesh-Messenger-.git
+
+Builds:
+  - versionName: '7.0'
+    versionCode: 0  # replace with the tagged release's versionCode
+    commit: v7.0    # replace with the release tag/commit
+    subdir: app
+    gradle:
+      - yes
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags
+CurrentVersion: '7.0'
+CurrentVersionCode: 0

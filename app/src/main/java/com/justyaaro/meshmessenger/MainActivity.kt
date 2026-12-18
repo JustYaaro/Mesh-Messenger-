@@ -11,6 +11,7 @@ import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
 import android.text.Editable
+import android.text.InputType
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.LayoutInflater
@@ -29,7 +30,6 @@ import android.net.Uri
 import java.io.File
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
-import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -44,7 +44,7 @@ import java.util.Locale
  * First launch routes to the welcome page and profile setup; existing
  * installs (ID already created) skip straight here.
  */
-class MainActivity : AppCompatActivity() {
+class MainActivity : SecureActivity() {
 
     private lateinit var statusText: TextView
     private lateinit var permissionButton: TextView
@@ -62,6 +62,10 @@ class MainActivity : AppCompatActivity() {
     private var capsuleLayoutHooked = false
     private var capsulePositioned = false
     private var showArchived = false
+    /** Chat filter chip: all|unread|groups|starred|folder:<name>. */
+    private var selectedFilter = "all"
+    private var pendingExportPassphrase: String? = null
+    private var pendingImportText: String? = null
 
     private val photoLauncher =
         registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
@@ -70,18 +74,33 @@ class MainActivity : AppCompatActivity() {
 
     private val refreshListener: () -> Unit = { refresh() }
 
+    // Phase 4 design state.
+    private var auroraAnimator: Glass.AuroraAnimator? = null
+    private var radarView: MeshRadarView? = null
+    private var lastRadarUpdateMs = 0L
+    private val activityListener: (String, Boolean) -> Unit =
+        { senderId, relayed ->
+            auroraAnimator?.setActivity(
+                MeshEngine.neighbourCount(), MeshEngine.packetsLastMinute()
+            )
+            if (selectedTab == 2) {
+                radarView?.pulse(senderId, relayed)
+                val now = System.currentTimeMillis()
+                if (now - lastRadarUpdateMs > 2_000L) {
+                    lastRadarUpdateMs = now
+                    updateRadarNodes()
+                }
+            }
+        }
+
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
             startMeshService()
             refresh()
         }
 
-    override fun attachBaseContext(newBase: Context) {
-        super.attachBaseContext(Settings.wrap(newBase))
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        Settings.applyAppearance(this)
         super.onCreate(savedInstanceState)
 
         if (!Identity.welcomeSeen(this)) {
@@ -97,13 +116,14 @@ class MainActivity : AppCompatActivity() {
         }
 
         setContentView(R.layout.activity_main)
-        Glass.applyAurora(this)
+        auroraAnimator = Glass.AuroraAnimator(this, Glass.applyAurora(this))
 
         statusText = findViewById(R.id.statusText)
         permissionButton = findViewById(R.id.permissionButton)
         emptyState = findViewById(R.id.emptyState)
         emptyContactsText = findViewById(R.id.emptyContactsText)
         searchInput = findViewById(R.id.searchInput)
+        searchInput.hint = getString(R.string.search_filters_hint)
         chatsPane = findViewById(R.id.chatsPane)
         profilePane = findViewById(R.id.profilePane)
         nearbyPane = findViewById(R.id.nearbyPane)
@@ -131,29 +151,34 @@ class MainActivity : AppCompatActivity() {
             override fun afterTextChanged(s: Editable?) = applyFilter()
         })
 
+        // Filter chips (All/Unread/Groups/Starred/custom folders),
+        // inserted under the search field in Liquid Glass style.
+        val chipsScroll = android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(10)
+                marginStart = dp(16)
+                marginEnd = dp(16)
+            }
+        }
+        val chipsRow = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            tag = "filterChipsRow"
+        }
+        chipsScroll.addView(chipsRow)
+        (chatsPane as android.widget.LinearLayout).addView(chipsScroll, 4)
+
         contactsAdapter = ContactsAdapter(
-            onClick = { row ->
-                val group = row.group
-                if (group != null) {
-                    startActivity(
-                        Intent(this, ChatActivity::class.java)
-                            .putExtra(ChatActivity.EXTRA_GROUP_ID, group.id)
-                            .putExtra(ChatActivity.EXTRA_CONTACT_NAME, group.name)
-                    )
-                } else if (row.contact != null) {
-                    startActivity(
-                        Intent(this, ChatActivity::class.java)
-                            .putExtra(ChatActivity.EXTRA_CONTACT_ID, row.contact.id)
-                            .putExtra(
-                                ChatActivity.EXTRA_CONTACT_NAME,
-                                row.contact.displayName()
-                            )
-                    )
-                }
-            },
+            onClick = { row, view -> openChat(row.chatKey(), view) },
             onLongPress = { row ->
-                if (row.group != null) showGroupMenu(row.group)
-                else if (row.contact != null) showChatMenu(row.contact)
+                when {
+                    row.channel != null -> showChannelMenu(row.channel)
+                    row.group != null -> showGroupMenu(row.group)
+                    row.contact != null -> showChatMenu(row.contact)
+                }
             }
         )
         val list = findViewById<RecyclerView>(R.id.contactsList)
@@ -169,16 +194,28 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         if (!::contactsAdapter.isInitialized) return
         MeshEngine.listeners.add(refreshListener)
+        MeshEngine.activityListeners.add(activityListener)
+        auroraAnimator?.setActivity(
+            MeshEngine.neighbourCount(), MeshEngine.packetsLastMinute()
+        )
+        auroraAnimator?.start()
         startMeshService()
         refresh()
     }
 
     override fun onPause() {
         MeshEngine.listeners.remove(refreshListener)
+        MeshEngine.activityListeners.remove(activityListener)
+        auroraAnimator?.stop()
         super.onPause()
     }
 
     private fun selectTab(tab: Int) {
+        if (tab != selectedTab) {
+            Haptics.perform(
+                findViewById(R.id.tabBar), Haptics.Kind.TAB
+            )
+        }
         selectedTab = tab
         // Exactly one pane visible; cancel any running animation and
         // reset transforms so rapid tab tapping can't leave a pane
@@ -193,6 +230,9 @@ class MainActivity : AppCompatActivity() {
             }
         // Force a full repaint of the aurora backdrop on switch.
         window.decorView.invalidate()
+        Glass.entrance(
+            listOf(chatsPane, profilePane, nearbyPane, settingsPane)[tab]
+        )
         val blue = ContextCompat.getColor(this, R.color.ios_blue)
         val gray = Color.parseColor("#8E8E93")
         val icons = listOf(
@@ -250,7 +290,7 @@ class MainActivity : AppCompatActivity() {
             val params = capsule.layoutParams as FrameLayout.LayoutParams
             params.width = tabView.width - insetH * 2
             params.height = bar.height - insetV * 2
-            params.gravity = Gravity.TOP or Gravity.LEFT
+            params.gravity = Gravity.TOP or Gravity.START
             params.topMargin = insetV
             params.leftMargin = 0
             params.marginStart = 0
@@ -262,16 +302,18 @@ class MainActivity : AppCompatActivity() {
                 capsule.animate().cancel()
                 capsule.translationX = target
             } else {
-                capsule.animate().translationX(target).setDuration(380)
-                    .setInterpolator(
-                        android.view.animation.OvershootInterpolator(1.4f)
-                    ).start()
+                capsule.animate().translationX(target).setDuration(440)
+                    .setInterpolator(Glass.spring).start()
             }
             capsulePositioned = true
         }
     }
 
     private fun refresh() {
+        auroraAnimator?.setActivity(
+            MeshEngine.neighbourCount(), MeshEngine.packetsLastMinute()
+        )
+        Store.purgeExpired(this)
         statusText.text = MeshEngine.statusText
         permissionButton.visibility =
             if (MeshEngine.hasBlePermissions(this)) View.GONE else View.VISIBLE
@@ -288,10 +330,23 @@ class MainActivity : AppCompatActivity() {
                 contact = null,
                 group = group,
                 lastMessage = Store.lastMessage(this, group.chatKey()),
-                unread = Store.unreadCount(this, group.chatKey())
+                unread = Store.unreadCount(this, group.chatKey()),
+                draft = Store.draft(this, group.chatKey())
             )
         }
-        allRows = (contactRows + groupRows).sortedWith(
+        val channelRows = Store.channels(this).map { channel ->
+            ChatRow(
+                contact = null,
+                channel = channel,
+                lastMessage = Store.lastMessage(this, channel.chatKey()),
+                unread = Store.unreadCount(this, channel.chatKey()),
+                draft = Store.draft(this, channel.chatKey())
+            )
+        }
+        val contactRowsWithDrafts = contactRows.map {
+            it.copy(draft = Store.draft(this, it.chatKey()))
+        }
+        allRows = (contactRowsWithDrafts + groupRows + channelRows).sortedWith(
             compareByDescending<ChatRow> { it.pinned() }
                 .thenByDescending { it.lastMessage?.timestamp ?: 0L }
                 .thenBy { it.title().lowercase() }
@@ -301,6 +356,7 @@ class MainActivity : AppCompatActivity() {
         toggle.visibility = if (archivedCount > 0) View.VISIBLE else View.GONE
         toggle.text = if (showArchived) getString(R.string.hide_archived_count, archivedCount)
         else getString(R.string.archived_count, archivedCount)
+        refreshFilterChips()
         applyFilter()
         when (selectedTab) {
             1 -> refreshProfileTab()
@@ -308,18 +364,112 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun refreshFilterChips() {
+        val row = (chatsPane as android.widget.LinearLayout)
+            .findViewWithTag<android.widget.LinearLayout>("filterChipsRow")
+            ?: return
+        row.removeAllViews()
+        val chips = mutableListOf(
+            "all" to getString(R.string.filter_all),
+            "unread" to getString(R.string.filter_unread),
+            "groups" to getString(R.string.filter_groups),
+            "starred" to getString(R.string.filter_starred)
+        )
+        for (folder in Store.folderNames(this)) {
+            chips += "folder:$folder" to folder
+        }
+        if (chips.none { it.first == selectedFilter }) {
+            selectedFilter = "all"
+        }
+        for ((key, label) in chips) {
+            val selected = key == selectedFilter
+            val chip = TextView(this).apply {
+                text = label
+                textSize = 14f
+                setTextColor(
+                    if (selected) Color.WHITE
+                    else ContextCompat.getColor(
+                        this@MainActivity, R.color.ios_label
+                    )
+                )
+                setBackgroundResource(
+                    if (selected) R.drawable.bg_send_circle
+                    else R.drawable.bg_glass_chip
+                )
+                elevation = dp(3).toFloat()
+                setPadding(dp(14), dp(7), dp(14), dp(7))
+                isClickable = true
+                isFocusable = true
+                layoutParams = android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = dp(8) }
+                setOnClickListener {
+                    selectedFilter = key
+                    refreshFilterChips()
+                    applyFilter()
+                }
+            }
+            Glass.pressable(chip, 0.95f)
+            row.addView(chip)
+        }
+    }
+
+    private fun previewText(message: ChatMessage): String = when {
+        message.deleted -> getString(R.string.deleted_message)
+        message.kind == MsgKind.PHOTO ->
+            message.text.ifBlank { getString(R.string.photo_label) }
+        message.kind == MsgKind.VOICE -> getString(R.string.voice_label)
+        message.kind == MsgKind.LOCATION -> getString(R.string.location_label)
+        message.kind == MsgKind.CONTACT ->
+            getString(R.string.contact_card_label, message.text)
+        message.kind == MsgKind.POLL ->
+            getString(R.string.poll_label, message.text)
+        message.kind == MsgKind.SOS ->
+            getString(R.string.sos_notification, message.text)
+        message.kind == MsgKind.STICKER -> message.text
+        else -> message.text
+    }
+
     private fun applyFilter() {
-        val query = searchInput.text.toString().trim().lowercase()
-        val visible = allRows.filter { it.archived() == showArchived }
+        val rawQuery = searchInput.text.toString().trim()
+        val query = SearchQuery.parse(rawQuery)
+        var visible = allRows.filter { it.archived() == showArchived }
+        visible = when {
+            selectedFilter == "unread" -> visible.filter { it.unread > 0 }
+            selectedFilter == "groups" -> visible.filter { it.group != null }
+            selectedFilter == "starred" -> {
+                val starredKeys = Store.starredMessages(this)
+                    .map { it.first }.toSet()
+                visible.filter { it.chatKey() in starredKeys }
+            }
+            selectedFilter.startsWith("folder:") -> {
+                val folder = selectedFilter.removePrefix("folder:")
+                visible.filter { it.folder() == folder }
+            }
+            else -> visible
+        }
         val rows = if (query.isEmpty()) visible else visible.mapNotNull { row ->
-            val nameMatch = row.title().lowercase().contains(query) ||
-                Identity.format(row.chatId()).lowercase().contains(query) ||
-                row.chatId().lowercase().contains(query)
             val matchingMessage = Store.messages(this, row.chatKey())
-                .lastOrNull { !it.deleted && it.text.lowercase().contains(query) }
+                .lastOrNull { message ->
+                    SearchQuery.matches(
+                        query, row.title(), message.kind,
+                        message.text + " " + message.extra,
+                        message.timestamp, message.deleted
+                    )
+                }
+            val plainNameMatch = query.from.isEmpty() &&
+                query.type.isEmpty() && query.afterMs == 0L &&
+                query.beforeMs == 0L && query.text.isNotEmpty() &&
+                (row.title().lowercase().contains(query.text) ||
+                    Identity.format(row.chatId()).lowercase()
+                        .contains(query.text) ||
+                    row.chatId().lowercase().contains(query.text))
             when {
-                nameMatch -> row
-                matchingMessage != null -> row.copy(searchSnippet = matchingMessage.text)
+                matchingMessage != null -> row.copy(
+                    searchSnippet = previewText(matchingMessage)
+                )
+                plainNameMatch -> row
                 else -> null
             }
         }
@@ -340,19 +490,259 @@ class MainActivity : AppCompatActivity() {
     // ---- Compose menu: new chat / new group / scan QR ----
 
     private fun showComposeMenu() {
-        val actions = arrayOf(getString(R.string.compose_add_by_id), getString(R.string.compose_new_group), getString(R.string.compose_scan_qr), getString(R.string.compose_my_qr))
+        val actions = arrayOf(
+            getString(R.string.compose_add_by_id),
+            getString(R.string.compose_new_group),
+            getString(R.string.compose_new_channel),
+            getString(R.string.compose_scan_qr),
+            getString(R.string.compose_my_qr),
+            getString(R.string.compose_starred),
+            getString(R.string.compose_sos)
+        )
         AlertDialog.Builder(this)
             .setItems(actions) { _, which ->
                 when (which) {
                     0 -> showAddContactDialog()
                     1 -> showCreateGroup()
-                    2 -> startActivity(
+                    2 -> showCreateChannel()
+                    3 -> startActivity(
                         Intent(this, QrActivity::class.java)
                             .putExtra(QrActivity.EXTRA_SCAN, true)
                     )
-                    3 -> startActivity(Intent(this, QrActivity::class.java))
+                    4 -> startActivity(Intent(this, QrActivity::class.java))
+                    5 -> showStarred()
+                    6 -> showSosDialog()
                 }
             }
+            .show()
+    }
+
+    private fun showCreateChannel() {
+        val input = EditText(this).apply {
+            hint = getString(R.string.channel_name_hint)
+            setPadding(dp(20), dp(16), dp(20), dp(16))
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.compose_new_channel)
+            .setMessage(getString(R.string.channel_create_desc))
+            .setView(input)
+            .setPositiveButton(R.string.create) { _, _ ->
+                val name = input.text.toString().trim()
+                if (name.isEmpty()) return@setPositiveButton
+                val random = java.security.SecureRandom()
+                val channelId = buildString {
+                    repeat(Identity.ID_LENGTH) {
+                        append(
+                            Identity.ALPHABET[
+                                random.nextInt(Identity.ALPHABET.length)
+                            ]
+                        )
+                    }
+                }
+                val channel = Channel(
+                    id = channelId, name = name.take(60),
+                    ownerId = Identity.myId(this),
+                    ownerPub = Crypto.mySigningPublicB64(this),
+                    mine = true, subscribed = true
+                )
+                Store.saveChannel(this, channel)
+                refresh()
+                Toast.makeText(
+                    this, R.string.channel_created, Toast.LENGTH_LONG
+                ).show()
+                startActivity(
+                    Intent(this, ChatActivity::class.java)
+                        .putExtra(ChatActivity.EXTRA_CHANNEL_ID, channel.id)
+                        .putExtra(ChatActivity.EXTRA_CONTACT_NAME, channel.name)
+                )
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun showStarred() {
+        val starred = Store.starredMessages(this)
+        if (starred.isEmpty()) {
+            Toast.makeText(
+                this, R.string.starred_empty, Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+        val labels = starred.map { (chatKey, message) ->
+            chatTitleFor(chatKey) + ": " + previewText(message)
+        }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle(R.string.starred_title)
+            .setItems(labels) { _, which ->
+                openChat(starred[which].first)
+            }
+            .setNegativeButton(R.string.close, null)
+            .show()
+    }
+
+    private fun chatTitleFor(chatKey: String): String = when {
+        chatKey.startsWith("G:") ->
+            Store.group(this, chatKey.removePrefix("G:"))?.name ?: chatKey
+        chatKey.startsWith("C:") ->
+            Store.channel(this, chatKey.removePrefix("C:"))?.name ?: chatKey
+        else -> Store.contact(this, chatKey)?.displayName()
+            ?: Identity.format(chatKey)
+    }
+
+    private fun openChat(chatKey: String, source: View? = null) {
+        val intent = Intent(this, ChatActivity::class.java)
+            .putExtra(ChatActivity.EXTRA_CONTACT_NAME, chatTitleFor(chatKey))
+        when {
+            chatKey.startsWith("G:") -> intent.putExtra(
+                ChatActivity.EXTRA_GROUP_ID, chatKey.removePrefix("G:")
+            )
+            chatKey.startsWith("C:") -> intent.putExtra(
+                ChatActivity.EXTRA_CHANNEL_ID, chatKey.removePrefix("C:")
+            )
+            else -> intent.putExtra(ChatActivity.EXTRA_CONTACT_ID, chatKey)
+        }
+        startActivity(intent, Glass.openChatOptions(this, source))
+    }
+
+    private fun showSosDialog() {
+        val input = EditText(this).apply {
+            hint = getString(R.string.sos_message_hint)
+            setPadding(dp(20), dp(16), dp(20), dp(16))
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.sos_title)
+            .setMessage(getString(R.string.sos_desc))
+            .setView(input)
+            .setPositiveButton(R.string.sos_send) { _, _ ->
+                val text = input.text.toString().trim()
+                    .ifBlank { getString(R.string.sos_default_text) }
+                // Location only when already permitted (in-context
+                // permission lives in the chat SOS flow); a recent
+                // last-known fix is attached when available.
+                var lat = ""
+                var lng = ""
+                if (ContextCompat.checkSelfPermission(
+                        this, Manifest.permission.ACCESS_FINE_LOCATION
+                    ) == PackageManager.PERMISSION_GRANTED
+                ) {
+                    try {
+                        val manager = getSystemService(
+                            Context.LOCATION_SERVICE
+                        ) as? android.location.LocationManager
+                        val last = listOf(
+                            android.location.LocationManager.GPS_PROVIDER,
+                            android.location.LocationManager.NETWORK_PROVIDER
+                        ).mapNotNull { provider ->
+                            try {
+                                manager?.getLastKnownLocation(provider)
+                            } catch (e: Exception) {
+                                null
+                            }
+                        }.maxByOrNull { it.time }
+                        if (last != null &&
+                            System.currentTimeMillis() - last.time <
+                            10 * 60_000L
+                        ) {
+                            lat = last.latitude.toString()
+                            lng = last.longitude.toString()
+                        }
+                    } catch (e: Exception) {
+                        // SOS goes out without location.
+                    }
+                }
+                Haptics.perform(
+                    findViewById(R.id.tabBar), Haptics.Kind.SOS
+                )
+                val addressed = MeshEngine.sendSos(
+                    text, lat, lng,
+                    if (lat.isNotEmpty()) {
+                        getString(R.string.location_label)
+                    } else ""
+                )
+                Toast.makeText(
+                    this, getString(R.string.sos_sent, addressed),
+                    Toast.LENGTH_LONG
+                ).show()
+                refresh()
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun showChannelMenu(channel: Channel) {
+        val actions = mutableListOf<String>()
+        actions += if (channel.pinned) getString(R.string.unpin)
+        else getString(R.string.pin)
+        actions += if (channel.archived) getString(R.string.unarchive)
+        else getString(R.string.archive)
+        actions += if (channel.muted) getString(R.string.unmute)
+        else getString(R.string.mute)
+        if (!channel.mine) {
+            actions += if (channel.subscribed) {
+                getString(R.string.channel_unsubscribe)
+            } else {
+                getString(R.string.channel_subscribe)
+            }
+        }
+        actions += getString(R.string.move_to_folder)
+        actions += getString(R.string.channel_delete)
+        AlertDialog.Builder(this)
+            .setTitle(channel.name)
+            .setItems(actions.toTypedArray()) { _, which ->
+                when (actions[which]) {
+                    getString(R.string.pin), getString(R.string.unpin) ->
+                        Store.updateChannel(this, channel.id) {
+                            it.copy(pinned = !it.pinned)
+                        }
+                    getString(R.string.archive),
+                    getString(R.string.unarchive) ->
+                        Store.updateChannel(this, channel.id) {
+                            it.copy(archived = !it.archived)
+                        }
+                    getString(R.string.mute), getString(R.string.unmute) ->
+                        Store.updateChannel(this, channel.id) {
+                            it.copy(muted = !it.muted)
+                        }
+                    getString(R.string.channel_subscribe) ->
+                        Store.updateChannel(this, channel.id) {
+                            it.copy(subscribed = true)
+                        }
+                    getString(R.string.channel_unsubscribe) ->
+                        Store.updateChannel(this, channel.id) {
+                            it.copy(subscribed = false)
+                        }
+                    getString(R.string.move_to_folder) ->
+                        pickFolder(channel.folder) { folder ->
+                            Store.updateChannel(this, channel.id) {
+                                it.copy(folder = folder)
+                            }
+                            refresh()
+                        }
+                    getString(R.string.channel_delete) -> confirmAction(
+                        getString(R.string.channel_delete_q, channel.name)
+                    ) {
+                        Store.deleteChannel(this, channel.id)
+                        refresh()
+                    }
+                }
+                refresh()
+            }
+            .show()
+    }
+
+    private fun pickFolder(current: String, onPick: (String) -> Unit) {
+        val input = EditText(this).apply {
+            hint = getString(R.string.folder_name_hint)
+            setText(current)
+            setPadding(dp(20), dp(16), dp(20), dp(16))
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.move_to_folder)
+            .setView(input)
+            .setPositiveButton(R.string.save) { _, _ ->
+                onPick(input.text.toString().trim().take(30))
+            }
+            .setNegativeButton(R.string.cancel, null)
             .show()
     }
 
@@ -444,6 +834,8 @@ class MainActivity : AppCompatActivity() {
         actions += if (group.pinned) getString(R.string.unpin) else getString(R.string.pin)
         actions += if (group.archived) getString(R.string.unarchive) else getString(R.string.archive)
         actions += if (group.muted) getString(R.string.unmute) else getString(R.string.mute)
+        actions += getString(R.string.disappearing_messages)
+        actions += getString(R.string.move_to_folder)
         actions += getString(R.string.clear_history)
         actions += if (group.left) getString(R.string.delete_group) else getString(R.string.leave_group)
         AlertDialog.Builder(this)
@@ -459,6 +851,15 @@ class MainActivity : AppCompatActivity() {
                     getString(R.string.mute), getString(R.string.unmute) -> Store.updateGroup(this, group.id) {
                         it.copy(muted = !it.muted)
                     }
+                    getString(R.string.disappearing_messages) ->
+                        pickDisappearingTimer(group.chatKey())
+                    getString(R.string.move_to_folder) ->
+                        pickFolder(group.folder) { folder ->
+                            Store.updateGroup(this, group.id) {
+                                it.copy(folder = folder)
+                            }
+                            refresh()
+                        }
                     getString(R.string.clear_history) -> confirmAction(
                         getString(R.string.clear_history_in_group, group.name)
                     ) {
@@ -483,6 +884,7 @@ class MainActivity : AppCompatActivity() {
                         getString(R.string.delete_group_q, group.name)
                     ) {
                         Store.deleteGroup(this, group.id)
+                        Crypto.forgetGroup(this, group.id)
                         refresh()
                     }
                 }
@@ -499,6 +901,8 @@ class MainActivity : AppCompatActivity() {
         actions += if (contact.archived) getString(R.string.unarchive) else getString(R.string.archive)
         actions += if (contact.muted) getString(R.string.unmute) else getString(R.string.mute)
         actions += if (contact.blocked) getString(R.string.unblock) else getString(R.string.block)
+        actions += getString(R.string.disappearing_messages)
+        actions += getString(R.string.move_to_folder)
         actions += getString(R.string.clear_history)
         actions += getString(R.string.delete_chat)
         AlertDialog.Builder(this)
@@ -517,6 +921,15 @@ class MainActivity : AppCompatActivity() {
                     getString(R.string.block), getString(R.string.unblock) -> Store.updateContact(this, contact.id) {
                         it.copy(blocked = !it.blocked)
                     }
+                    getString(R.string.disappearing_messages) ->
+                        pickDisappearingTimer(contact.id)
+                    getString(R.string.move_to_folder) ->
+                        pickFolder(contact.folder) { folder ->
+                            Store.updateContact(this, contact.id) {
+                                it.copy(folder = folder)
+                            }
+                            refresh()
+                        }
                     getString(R.string.clear_history) -> confirmAction(
                         getString(R.string.clear_history_with, contact.displayName())
                     ) {
@@ -528,12 +941,38 @@ class MainActivity : AppCompatActivity() {
                         getString(R.string.delete_chat_q, contact.displayName())
                     ) {
                         Store.deleteContact(this, contact.id)
+                        Crypto.forgetContact(this, contact.id)
                         refresh()
                     }
                 }
                 refresh()
             }
             .show()
+    }
+
+    /** Per-chat disappearing timer from the chat-list long-press menu. */
+    private fun pickDisappearingTimer(chatKey: String) {
+        SecurityUi.showDisappearPicker(
+            this, Store.disappearTimer(this, chatKey)
+        ) { seconds ->
+            Store.setDisappearTimer(this, chatKey, seconds)
+            if (chatKey.startsWith("G:")) {
+                Store.group(this, chatKey.removePrefix("G:"))?.let { group ->
+                    MeshEngine.sendToGroup(group, Wire.disappear(seconds), null)
+                }
+            } else {
+                MeshEngine.sendPayload(chatKey, Wire.disappear(seconds), null)
+            }
+            Toast.makeText(
+                this,
+                getString(
+                    R.string.disappearing_set,
+                    SecurityUi.disappearLabel(this, seconds)
+                ),
+                Toast.LENGTH_SHORT
+            ).show()
+            refresh()
+        }
     }
 
     private fun confirmAction(message: String, action: () -> Unit) {
@@ -554,6 +993,9 @@ class MainActivity : AppCompatActivity() {
         container.addView(secondaryText(
             getString(R.string.nearby_desc)
         ))
+        container.addView(actionRow(getString(R.string.sos_title), danger = true) {
+            showSosDialog()
+        })
         container.addView(secondaryText(
             getString(
                 R.string.mesh_stats,
@@ -565,6 +1007,43 @@ class MainActivity : AppCompatActivity() {
                 )
             )
         ))
+        // Phase 5 version gossip: a contact on a newer app version
+        // is the offline update channel — ask them to share the APK.
+        val myVersion = MeshEngine.myAppVersion(this)
+        val newerPeer = Store.contacts(this)
+            .filter { VersionGossip.isNewer(it.appVersion, myVersion) }
+            .maxWithOrNull { a, b ->
+                VersionGossip.compare(a.appVersion, b.appVersion)
+            }
+        if (newerPeer != null) {
+            container.addView(infoCard(
+                getString(
+                    R.string.newer_version_nearby,
+                    newerPeer.displayName(),
+                    newerPeer.appVersion,
+                    myVersion
+                )
+            ))
+        }
+        // Phase 4 mesh radar: signal-strength rings, packet pulses,
+        // relay hop dots. The list below stays the accessible path.
+        container.addView(sectionLabel(getString(R.string.radar_title)))
+        val radar = radarView ?: MeshRadarView(this).also { radarView = it }
+        (radar.parent as? android.view.ViewGroup)?.removeView(radar)
+        radar.youLabel = getString(R.string.radar_you)
+        radar.layoutParams = android.widget.LinearLayout.LayoutParams(
+            android.widget.LinearLayout.LayoutParams.MATCH_PARENT, dp(320)
+        ).apply { bottomMargin = dp(6) }
+        radar.setBackgroundResource(R.drawable.bg_group_card)
+        radar.elevation = dp(4).toFloat()
+        radar.onNodeTap = { id ->
+            val contact = Store.contact(this, id)
+            val name = contact?.displayName() ?: Identity.format(id)
+            openNearby(id, name, contact, radar)
+        }
+        container.addView(radar)
+        updateRadarNodes()
+        container.addView(secondaryText(getString(R.string.radar_desc)))
         val heard = Store.heard(this)
             .filterKeys { it != Identity.myId(this) }
             .entries.sortedByDescending { it.value }
@@ -613,7 +1092,12 @@ class MainActivity : AppCompatActivity() {
             })
             texts.addView(TextView(this).apply {
                 text = "${Identity.format(id)} · ${lastHeardText(lastSeen)}" +
-                    if (contact != null) getString(R.string.in_contacts) else ""
+                    if (contact != null) getString(R.string.in_contacts) else "" +
+                    if (!contact?.appVersion.isNullOrBlank()) {
+                        getString(
+                            R.string.peer_version_suffix, contact!!.appVersion
+                        )
+                    } else ""
                 textSize = 14f
                 setTextColor(
                     ContextCompat.getColor(this@MainActivity, R.color.ios_secondary_label)
@@ -622,11 +1106,7 @@ class MainActivity : AppCompatActivity() {
             row.addView(texts)
             row.setOnClickListener {
                 if (contact != null) {
-                    startActivity(
-                        Intent(this, ChatActivity::class.java)
-                            .putExtra(ChatActivity.EXTRA_CONTACT_ID, id)
-                            .putExtra(ChatActivity.EXTRA_CONTACT_NAME, name)
-                    )
+                    openChat(id, row)
                 } else {
                     val input = EditText(this).apply {
                         hint = getString(R.string.name_for_id, Identity.format(id))
@@ -647,6 +1127,77 @@ class MainActivity : AppCompatActivity() {
             }
             container.addView(row)
         }
+    }
+
+    /**
+     * Feeds the radar: live neighbours carry real RSSI; older heard
+     * IDs (from Store) sit by age. Capped so a dense crowd stays
+     * readable; the list below always shows everyone.
+     */
+    private fun updateRadarNodes() {
+        val radar = radarView ?: return
+        val myId = Identity.myId(this)
+        val byId = LinkedHashMap<String, RadarNode>()
+        for ((id, rssi, lastSeen) in MeshEngine.neighbourSnapshot()) {
+            if (id == myId) continue
+            val contact = Store.contact(this, id)
+            byId[id] = RadarNode(
+                id = id,
+                label = contact?.displayName() ?: Identity.format(id),
+                rssi = rssi,
+                lastSeenMs = lastSeen,
+                isContact = contact != null
+            )
+        }
+        for ((id, lastSeen) in Store.heard(this)) {
+            if (id == myId || byId.containsKey(id)) continue
+            val contact = Store.contact(this, id)
+            byId[id] = RadarNode(
+                id = id,
+                label = contact?.displayName() ?: Identity.format(id),
+                rssi = RadarNode.UNKNOWN_RSSI,
+                lastSeenMs = lastSeen,
+                isContact = contact != null
+            )
+        }
+        val nodes = byId.values
+            .sortedByDescending { it.lastSeenMs }
+            .take(24)
+        radar.setNodes(nodes)
+        radar.contentDescription = if (nodes.isEmpty()) {
+            getString(R.string.radar_empty)
+        } else {
+            getString(
+                R.string.radar_summary, nodes.size,
+                MeshEngine.neighbourCount()
+            )
+        }
+    }
+
+    /** Radar node / nearby row tap: chat if contact, else add-contact. */
+    private fun openNearby(
+        id: String, name: String, contact: Contact?, source: View?
+    ) {
+        if (contact != null) {
+            openChat(id, source)
+            return
+        }
+        val input = EditText(this).apply {
+            hint = getString(R.string.name_for_id, Identity.format(id))
+            setPadding(dp(20), dp(12), dp(20), dp(12))
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(getString(R.string.add_id_title, Identity.format(id)))
+            .setView(input)
+            .setPositiveButton(R.string.add) { _, _ ->
+                Store.upsertContact(this, id, input.text.toString().trim())
+                MeshEngine.sendProfile(id)
+                refresh()
+                Toast.makeText(this, R.string.contact_added, Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+        Glass.blurBehind(dialog)
     }
 
     private fun lastHeardText(timestamp: Long): String {
@@ -698,19 +1249,165 @@ class MainActivity : AppCompatActivity() {
             getString(R.string.wifi_aware_desc)
         ))
 
+        // ---- Phase 5 battery + radio diagnostics ----
+        container.addView(sectionLabel(getString(R.string.section_battery)))
+        container.addView(switchRow(
+            getString(R.string.adaptive_battery),
+            Settings.adaptiveBattery(this)
+        ) {
+            Settings.setAdaptiveBattery(this, it)
+            MeshEngine.applySpeedMode()
+            window.decorView.post { refreshSettings() }
+        })
+        container.addView(secondaryText(
+            getString(R.string.adaptive_battery_desc)
+        ))
+        container.addView(switchRow(
+            getString(R.string.battery_saver),
+            Settings.batterySaver(this)
+        ) {
+            Settings.setBatterySaver(this, it)
+            MeshEngine.applySpeedMode()
+            window.decorView.post { refreshSettings() }
+        })
+        container.addView(secondaryText(
+            getString(R.string.battery_saver_desc)
+        ))
+        val radio = MeshEngine.radioInfo()
+        val modeLabel = getString(
+            when (radio.dutyMode) {
+                DutyMode.FAST -> R.string.power_mode_fast
+                DutyMode.BALANCED -> R.string.power_mode_balanced
+                DutyMode.SAVER -> R.string.power_mode_saver
+                DutyMode.DEEP_SAVER -> R.string.power_mode_deep
+            }
+        )
+        container.addView(secondaryText(
+            if (radio.batteryLevel >= 0) {
+                getString(
+                    R.string.power_status, modeLabel, radio.batteryLevel,
+                    if (radio.charging) {
+                        getString(R.string.power_charging_suffix)
+                    } else ""
+                )
+            } else modeLabel
+        ))
+        container.addView(sectionLabel(getString(R.string.section_radio)))
+        val yes = getString(R.string.radio_yes)
+        val no = getString(R.string.radio_no)
+        val cap = when {
+            radio.learnedCap > 0 -> radio.learnedCap
+            radio.quirkCap > 0 -> radio.quirkCap
+            else -> 0
+        }
+        container.addView(infoCard(
+            getString(
+                R.string.radio_diagnostics,
+                android.os.Build.MANUFACTURER ?: "?",
+                android.os.Build.MODEL ?: "?",
+                android.os.Build.VERSION.SDK_INT,
+                if (radio.extendedSupported) yes else no,
+                radio.maxAdvDataLength,
+                radio.fragmentPayload,
+                if (cap > 0) getString(R.string.radio_cap_suffix, cap)
+                else "",
+                if (radio.multipleAdvertisement) yes else no,
+                if (radio.offloadedFiltering) yes else no,
+                if (radio.offloadedBatching) yes else no,
+                if (radio.le2mPhy) yes else no,
+                if (radio.leCodedPhy) yes else no
+            )
+        ))
+        container.addView(actionRow(getString(R.string.radio_reset_tuning)) {
+            MeshEngine.resetRadioTuning()
+            Toast.makeText(
+                this, R.string.radio_tuning_reset, Toast.LENGTH_LONG
+            ).show()
+            refreshSettings()
+        })
+
+        container.addView(sectionLabel(getString(R.string.section_security)))
+        container.addView(switchRow(
+            getString(R.string.app_lock), AppLock.isEnabled(this)
+        ) { enabled ->
+            if (enabled) {
+                promptSetPin { refreshSettings() }
+            } else {
+                promptVerifyPin(getString(R.string.app_lock_enter_pin)) { ok ->
+                    if (ok) {
+                        AppLock.disable(this)
+                        Toast.makeText(
+                            this, R.string.app_lock_disabled, Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    refreshSettings()
+                }
+            }
+        })
+        container.addView(secondaryText(getString(R.string.app_lock_desc)))
+        if (AppLock.isEnabled(this)) {
+            container.addView(actionRow(getString(R.string.app_lock_change_pin)) {
+                promptVerifyPin(getString(R.string.app_lock_enter_pin)) { ok ->
+                    if (ok) promptSetPin { refreshSettings() }
+                    else refreshSettings()
+                }
+            })
+            container.addView(actionRow(
+                getString(
+                    R.string.lock_timeout_row,
+                    SecurityUi.lockTimeoutLabel(this, AppLock.timeoutSeconds(this))
+                )
+            ) {
+                val options = AppLock.TIMEOUT_OPTIONS
+                val labels = options.map {
+                    SecurityUi.lockTimeoutLabel(this, it)
+                }.toTypedArray()
+                AlertDialog.Builder(this)
+                    .setTitle(R.string.lock_timeout)
+                    .setItems(labels) { _, which ->
+                        AppLock.setTimeoutSeconds(this, options[which])
+                        refreshSettings()
+                    }
+                    .setNegativeButton(R.string.cancel, null)
+                    .show()
+            })
+        }
+        container.addView(switchRow(
+            getString(R.string.screenshot_protection),
+            Settings.screenshotProtection(this)
+        ) {
+            Settings.setScreenshotProtection(this, it)
+            applyScreenshotProtection()
+        })
+        container.addView(secondaryText(
+            getString(R.string.screenshot_protection_desc)
+        ))
+        container.addView(actionRow(getString(R.string.rotate_keys)) {
+            Crypto.rotateEphemeralIfNeeded(this, force = true)
+            MeshEngine.broadcastProfileToContacts()
+            Toast.makeText(this, R.string.keys_rotated, Toast.LENGTH_LONG).show()
+        })
+        container.addView(secondaryText(getString(R.string.security_info_desc)))
+
         container.addView(sectionLabel(getString(R.string.language)))
+        val languageCodes = Settings.LANGUAGES
         val languageNames = listOf(
             getString(R.string.language_english),
-            getString(R.string.language_myanmar)
+            getString(R.string.language_myanmar),
+            getString(R.string.language_urdu),
+            getString(R.string.language_hindi),
+            getString(R.string.language_bengali),
+            getString(R.string.language_arabic)
         )
-        val currentLanguage = if (Settings.language(this) == "my") 1 else 0
+        val currentLanguage = languageCodes
+            .indexOf(Settings.language(this)).coerceAtLeast(0)
         container.addView(actionRow(
             getString(R.string.language_row, languageNames[currentLanguage])
         ) {
             AlertDialog.Builder(this)
                 .setTitle(R.string.language)
                 .setItems(languageNames.toTypedArray()) { _, which ->
-                    Settings.setLanguage(this, if (which == 1) "my" else "en")
+                    Settings.setLanguage(this, languageCodes[which])
                     recreate()
                 }
                 .show()
@@ -730,6 +1427,89 @@ class MainActivity : AppCompatActivity() {
                 .show()
         })
 
+        // ---- Phase 4 design ----
+        container.addView(sectionLabel(getString(R.string.section_design)))
+        container.addView(switchRow(
+            getString(R.string.haptics), Settings.haptics(this)
+        ) { enabled ->
+            Settings.setHaptics(this, enabled)
+            if (enabled) {
+                Haptics.perform(
+                    findViewById(R.id.tabBar), Haptics.Kind.REACTION
+                )
+            }
+        })
+        container.addView(secondaryText(getString(R.string.haptics_desc)))
+        container.addView(switchRow(
+            getString(R.string.animated_aurora),
+            Settings.animatedAurora(this)
+        ) { enabled ->
+            Settings.setAnimatedAurora(this, enabled)
+            auroraAnimator?.stop()
+            if (enabled) auroraAnimator?.start()
+        })
+        container.addView(secondaryText(
+            getString(R.string.animated_aurora_desc)
+        ))
+        val bubbleStyleNames = listOf(
+            getString(R.string.bubble_style_glass),
+            getString(R.string.bubble_style_gradient),
+            getString(R.string.bubble_style_solid)
+        )
+        container.addView(actionRow(
+            getString(
+                R.string.bubble_style_row,
+                bubbleStyleNames[Settings.bubbleStyle(this).ordinal]
+            )
+        ) {
+            val dialog = AlertDialog.Builder(this)
+                .setTitle(R.string.bubble_style)
+                .setItems(bubbleStyleNames.toTypedArray()) { _, which ->
+                    Settings.setBubbleStyle(
+                        this, BubbleStyle.values()[which]
+                    )
+                    refreshSettings()
+                }
+                .setNegativeButton(R.string.cancel, null)
+                .show()
+            Glass.blurBehind(dialog)
+        })
+        val iconNames = listOf(
+            getString(R.string.app_icon_blue),
+            getString(R.string.app_icon_green),
+            getString(R.string.app_icon_purple),
+            getString(R.string.app_icon_dark)
+        )
+        container.addView(actionRow(
+            getString(
+                R.string.app_icon_row,
+                iconNames[Settings.iconVariant(this).ordinal]
+            )
+        ) {
+            val dialog = AlertDialog.Builder(this)
+                .setTitle(R.string.app_icon)
+                .setItems(iconNames.toTypedArray()) { _, which ->
+                    AppIcons.apply(this, IconVariant.values()[which])
+                    Toast.makeText(
+                        this, R.string.app_icon_changed, Toast.LENGTH_LONG
+                    ).show()
+                    refreshSettings()
+                }
+                .setNegativeButton(R.string.cancel, null)
+                .show()
+            Glass.blurBehind(dialog)
+        })
+        container.addView(actionRow(getString(R.string.how_it_works)) {
+            startActivity(
+                Intent(this, WelcomeActivity::class.java)
+                    .putExtra(WelcomeActivity.EXTRA_REOPEN, true)
+            )
+        })
+        container.addView(actionRow(getString(R.string.invite_share_apk)) {
+            InviteShare.shareApk(this)
+        })
+        container.addView(secondaryText(getString(R.string.invite_desc)))
+
         container.addView(sectionLabel(getString(R.string.section_about)))
         val version = try {
             packageManager.getPackageInfo(packageName, 0).versionName
@@ -737,6 +1517,42 @@ class MainActivity : AppCompatActivity() {
             "?"
         }
         container.addView(infoCard(getString(R.string.about_app, version)))
+
+        container.addView(sectionLabel(getString(R.string.section_backup)))
+        container.addView(actionRow(getString(R.string.backup_export)) {
+            promptBackupPassphrase(confirm = true) { passphrase ->
+                pendingExportPassphrase = passphrase
+                val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TITLE, "mesh-messenger-backup.txt")
+                }
+                try {
+                    @Suppress("DEPRECATION")
+                    startActivityForResult(intent, REQUEST_BACKUP_EXPORT)
+                } catch (e: Exception) {
+                    Toast.makeText(
+                        this, R.string.backup_export_failed,
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        })
+        container.addView(actionRow(getString(R.string.backup_import)) {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "*/*"
+            }
+            try {
+                @Suppress("DEPRECATION")
+                startActivityForResult(intent, REQUEST_BACKUP_IMPORT)
+            } catch (e: Exception) {
+                Toast.makeText(
+                    this, R.string.backup_import_failed, Toast.LENGTH_LONG
+                ).show()
+            }
+        })
+        container.addView(secondaryText(getString(R.string.backup_desc)))
 
         container.addView(sectionLabel(getString(R.string.section_danger)))
         container.addView(actionRow(getString(R.string.clear_all_chats), danger = true) {
@@ -746,6 +1562,263 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, R.string.all_chats_cleared, Toast.LENGTH_SHORT).show()
             }
         })
+        container.addView(actionRow(getString(R.string.panic_wipe), danger = true) {
+            // Double confirmation: this destroys the Mesh ID itself.
+            confirmAction(getString(R.string.panic_wipe_q)) {
+                AlertDialog.Builder(this)
+                    .setTitle(R.string.panic_wipe)
+                    .setMessage(R.string.panic_wipe_q2)
+                    .setPositiveButton(R.string.panic_wipe_confirm) { _, _ ->
+                        PanicWipe.wipe(this)
+                        val intent = Intent(this, WelcomeActivity::class.java).apply {
+                            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                                Intent.FLAG_ACTIVITY_CLEAR_TASK
+                        }
+                        startActivity(intent)
+                        finish()
+                    }
+                    .setNegativeButton(R.string.cancel, null)
+                    .show()
+            }
+        })
+        container.addView(secondaryText(getString(R.string.panic_wipe_desc)))
+    }
+
+    private fun promptBackupPassphrase(
+        confirm: Boolean, onPassphrase: (String) -> Unit
+    ) {
+        val input = EditText(this).apply {
+            hint = getString(R.string.backup_passphrase_hint)
+            inputType = InputType.TYPE_CLASS_TEXT or
+                InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setPadding(dp(20), dp(16), dp(20), dp(16))
+        }
+        AlertDialog.Builder(this)
+            .setTitle(
+                if (confirm) R.string.backup_export
+                else R.string.backup_import
+            )
+            .setMessage(getString(R.string.backup_warning))
+            .setView(input)
+            .setPositiveButton(R.string.ok) { _, _ ->
+                val passphrase = input.text.toString()
+                if (passphrase.length < BackupCrypto.MIN_PASSPHRASE) {
+                    Toast.makeText(
+                        this, R.string.backup_passphrase_short,
+                        Toast.LENGTH_LONG
+                    ).show()
+                    return@setPositiveButton
+                }
+                if (!confirm) {
+                    onPassphrase(passphrase)
+                    return@setPositiveButton
+                }
+                val confirmInput = EditText(this).apply {
+                    hint = getString(
+                        R.string.backup_passphrase_confirm_hint
+                    )
+                    inputType = InputType.TYPE_CLASS_TEXT or
+                        InputType.TYPE_TEXT_VARIATION_PASSWORD
+                    setPadding(dp(20), dp(16), dp(20), dp(16))
+                }
+                AlertDialog.Builder(this)
+                    .setTitle(R.string.backup_export)
+                    .setView(confirmInput)
+                    .setPositiveButton(R.string.ok) { _, _ ->
+                        if (confirmInput.text.toString() != passphrase) {
+                            Toast.makeText(
+                                this,
+                                R.string.backup_passphrase_mismatch,
+                                Toast.LENGTH_LONG
+                            ).show()
+                        } else {
+                            onPassphrase(passphrase)
+                        }
+                    }
+                    .setNegativeButton(R.string.cancel, null)
+                    .show()
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(
+        requestCode: Int, resultCode: Int, data: Intent?
+    ) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val uri = data?.data
+        if (resultCode != RESULT_OK || uri == null) {
+            pendingExportPassphrase = null
+            return
+        }
+        when (requestCode) {
+            REQUEST_BACKUP_EXPORT -> {
+                val passphrase = pendingExportPassphrase
+                pendingExportPassphrase = null
+                if (passphrase == null) return
+                Thread {
+                    val envelope = Backup.export(this, passphrase)
+                    var ok = false
+                    if (envelope != null) {
+                        try {
+                            contentResolver.openOutputStream(uri)?.use {
+                                it.write(envelope.toByteArray(Charsets.UTF_8))
+                                ok = true
+                            }
+                        } catch (e: Exception) {
+                            ok = false
+                        }
+                    }
+                    runOnUiThread {
+                        Toast.makeText(
+                            this,
+                            if (ok) R.string.backup_exported
+                            else R.string.backup_export_failed,
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }.start()
+            }
+            REQUEST_BACKUP_IMPORT -> {
+                Thread {
+                    val text = try {
+                        contentResolver.openInputStream(uri)?.use { input ->
+                            val bytes = input.readBytes()
+                            if (bytes.size > 64 * 1024 * 1024) null
+                            else String(bytes, Charsets.UTF_8)
+                        }
+                    } catch (e: Exception) {
+                        null
+                    }
+                    runOnUiThread {
+                        if (text == null || !BackupCrypto.isBackup(text)) {
+                            Toast.makeText(
+                                this, R.string.backup_import_failed,
+                                Toast.LENGTH_LONG
+                            ).show()
+                            return@runOnUiThread
+                        }
+                        pendingImportText = text
+                        promptBackupPassphrase(confirm = false) { passphrase ->
+                            confirmAction(
+                                getString(R.string.backup_import_q)
+                            ) {
+                                importBackup(passphrase)
+                            }
+                        }
+                    }
+                }.start()
+            }
+        }
+    }
+
+    private fun importBackup(passphrase: String) {
+        val text = pendingImportText ?: return
+        pendingImportText = null
+        // Pause the mesh so incoming packets cannot write into the
+        // store halfway through the restore.
+        MeshEngine.stop()
+        Thread {
+            val result = Backup.import(this, text, passphrase)
+            runOnUiThread {
+                if (result == null) {
+                    Toast.makeText(
+                        this, R.string.backup_import_failed,
+                        Toast.LENGTH_LONG
+                    ).show()
+                    startMeshService()
+                    return@runOnUiThread
+                }
+                Toast.makeText(
+                    this,
+                    if (result.keyWillChange) {
+                        getString(
+                            R.string.backup_imported_key_change,
+                            Identity.format(result.meshId)
+                        )
+                    } else {
+                        getString(
+                            R.string.backup_imported,
+                            Identity.format(result.meshId)
+                        )
+                    },
+                    Toast.LENGTH_LONG
+                ).show()
+                // Restart the mesh under the restored identity.
+                MeshEngine.resetForWipe()
+                startMeshService()
+                recreate()
+            }
+        }.start()
+    }
+
+    /** PIN entry dialog; [onPin] gets the typed PIN, or null on cancel. */
+    private fun promptPin(title: String, onPin: (String?) -> Unit) {
+        val input = EditText(this).apply {
+            hint = getString(R.string.app_lock_pin_hint)
+            inputType = InputType.TYPE_CLASS_NUMBER or
+                InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            setPadding(dp(20), dp(16), dp(20), dp(16))
+        }
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setView(input)
+            .setPositiveButton(R.string.ok) { _, _ ->
+                onPin(input.text.toString())
+            }
+            .setNegativeButton(R.string.cancel) { _, _ -> onPin(null) }
+            .setOnCancelListener { onPin(null) }
+            .show()
+    }
+
+    /** Set/change PIN: new PIN + confirmation, then enable the lock. */
+    private fun promptSetPin(done: () -> Unit) {
+        promptPin(getString(R.string.app_lock_set_pin)) { pin ->
+            if (pin == null) {
+                done()
+                return@promptPin
+            }
+            if (!PinHash.isValidPin(pin)) {
+                Toast.makeText(
+                    this, R.string.app_lock_pin_invalid, Toast.LENGTH_LONG
+                ).show()
+                done()
+                return@promptPin
+            }
+            promptPin(getString(R.string.app_lock_confirm_pin)) { confirm ->
+                when {
+                    confirm == null -> done()
+                    confirm != pin -> {
+                        Toast.makeText(
+                            this, R.string.app_lock_pin_mismatch,
+                            Toast.LENGTH_LONG
+                        ).show()
+                        done()
+                    }
+                    else -> {
+                        AppLock.setPin(this, pin)
+                        Toast.makeText(
+                            this, R.string.app_lock_enabled, Toast.LENGTH_SHORT
+                        ).show()
+                        done()
+                    }
+                }
+            }
+        }
+    }
+
+    /** Verifies the current PIN for disabling/changing the lock. */
+    private fun promptVerifyPin(title: String, done: (Boolean) -> Unit) {
+        promptPin(title) { pin ->
+            val ok = pin != null && AppLock.verifyPin(this, pin)
+            if (pin != null && !ok) {
+                Toast.makeText(
+                    this, R.string.app_lock_wrong_pin, Toast.LENGTH_SHORT
+                ).show()
+            }
+            done(ok)
+        }
     }
 
     private fun dp(value: Int): Int =
@@ -1110,24 +2183,42 @@ class MainActivity : AppCompatActivity() {
     private data class ChatRow(
         val contact: Contact?,
         val group: Group? = null,
+        val channel: Channel? = null,
         val lastMessage: ChatMessage?,
         val unread: Int,
-        val searchSnippet: String? = null
+        val searchSnippet: String? = null,
+        val draft: String = ""
     ) {
-        fun title(): String = group?.name ?: contact?.displayName() ?: ""
-        fun chatId(): String = group?.id ?: contact?.id ?: ""
-        fun chatKey(): String = group?.chatKey() ?: contact?.id ?: ""
-        fun pinned(): Boolean = group?.pinned ?: contact?.pinned ?: false
-        fun archived(): Boolean = group?.archived ?: contact?.archived ?: false
-        fun muted(): Boolean = group?.muted ?: contact?.muted ?: false
+        fun title(): String =
+            channel?.name ?: group?.name ?: contact?.displayName() ?: ""
+        fun chatId(): String =
+            channel?.id ?: group?.id ?: contact?.id ?: ""
+        fun chatKey(): String =
+            channel?.chatKey() ?: group?.chatKey() ?: contact?.id ?: ""
+        fun pinned(): Boolean =
+            channel?.pinned ?: group?.pinned ?: contact?.pinned ?: false
+        fun archived(): Boolean =
+            channel?.archived ?: group?.archived
+                ?: contact?.archived ?: false
+        fun muted(): Boolean =
+            channel?.muted ?: group?.muted ?: contact?.muted ?: false
+        fun folder(): String =
+            channel?.folder ?: group?.folder ?: contact?.folder ?: ""
+    }
+
+    companion object {
+        private const val REQUEST_BACKUP_EXPORT = 4101
+        private const val REQUEST_BACKUP_IMPORT = 4102
     }
 
     private class ContactsAdapter(
-        private val onClick: (ChatRow) -> Unit,
+        private val onClick: (ChatRow, View) -> Unit,
         private val onLongPress: (ChatRow) -> Unit
     ) : RecyclerView.Adapter<ContactsAdapter.Holder>() {
 
         private var rows: List<ChatRow> = emptyList()
+        /** Rows already shown once; only first sight staggers in. */
+        private val seenKeys = HashSet<String>()
 
         fun submit(list: List<ChatRow>) {
             rows = list
@@ -1149,11 +2240,20 @@ class MainActivity : AppCompatActivity() {
             Avatar.bind(holder.avatar, row.title(), row.chatId())
             holder.name.text = (if (row.pinned()) "📌 " else "") +
                 (if (group != null) "👥 " else "") +
+                (if (row.channel != null) "📢 " else "") +
                 row.title() +
                 if (row.muted()) " 🔕" else ""
 
             val last = row.lastMessage
             when {
+                row.draft.isNotBlank() && row.searchSnippet == null -> {
+                    holder.preview.text = holder.itemView.context.getString(
+                        R.string.draft_prefix, row.draft
+                    )
+                    holder.time.text = last?.let {
+                        formatListTime(holder.itemView.context, it.timestamp)
+                    } ?: ""
+                }
                 row.searchSnippet != null -> {
                     holder.preview.text = row.searchSnippet
                     holder.time.text = last?.let { formatListTime(holder.itemView.context, it.timestamp) } ?: ""
@@ -1168,6 +2268,10 @@ class MainActivity : AppCompatActivity() {
                 }
                 last == null -> {
                     holder.preview.text = when {
+                        row.channel != null ->
+                            holder.itemView.context.getString(
+                                R.string.channel_subtitle
+                            )
                         group != null -> holder.itemView.context.getString(R.string.members_count, group.members.size)
                         contact != null -> contact.about.ifBlank {
                             Identity.format(contact.id)
@@ -1181,11 +2285,46 @@ class MainActivity : AppCompatActivity() {
                     holder.time.text = formatListTime(holder.itemView.context, last.timestamp)
                 }
                 else -> {
-                    holder.preview.text = when {
-                        last.outgoing -> holder.itemView.context.getString(R.string.you_prefix, last.text)
-                        group != null && last.senderName.isNotBlank() ->
-                            "${last.senderName}: ${last.text}"
+                    val preview = when (last.kind) {
+                        MsgKind.PHOTO -> last.text.ifBlank {
+                            holder.itemView.context.getString(
+                                R.string.photo_label
+                            )
+                        }
+                        MsgKind.VOICE -> holder.itemView.context.getString(
+                            R.string.voice_label
+                        )
+                        MsgKind.LOCATION ->
+                            holder.itemView.context.getString(
+                                R.string.location_label
+                            )
+                        MsgKind.CONTACT -> holder.itemView.context.getString(
+                            R.string.contact_card_label, last.text
+                        )
+                        MsgKind.POLL -> holder.itemView.context.getString(
+                            R.string.poll_label, last.text
+                        )
+                        MsgKind.SOS -> holder.itemView.context.getString(
+                            R.string.sos_notification, last.text
+                        )
                         else -> last.text
+                    }
+                    holder.preview.text = when {
+                        Scheduling.isPending(
+                            last.scheduledAt, System.currentTimeMillis()
+                        ) -> holder.itemView.context.getString(
+                            R.string.scheduled_for,
+                            SimpleDateFormat(
+                                "MMM d, h:mm a",
+                                Settings.locale(holder.itemView.context)
+                            ).format(Date(last.scheduledAt))
+                        )
+                        last.outgoing -> holder.itemView.context.getString(
+                            R.string.you_prefix, preview
+                        )
+                        group != null && last.senderName.isNotBlank() ->
+                            "${last.senderName}: $preview"
+                        else -> preview
                     }
                     holder.time.text = formatListTime(holder.itemView.context, last.timestamp)
                 }
@@ -1204,10 +2343,20 @@ class MainActivity : AppCompatActivity() {
             holder.name.setTypeface(null, Typeface.BOLD)
 
             Glass.pressable(holder.itemView, 0.98f)
-            holder.itemView.setOnClickListener { onClick(row) }
+            holder.itemView.setOnClickListener { onClick(row, holder.itemView) }
             holder.itemView.setOnLongClickListener {
+                Haptics.perform(holder.itemView, Haptics.Kind.LONG_PRESS)
                 onLongPress(row)
                 true
+            }
+            // Staggered spring entrance the first time a row appears;
+            // refreshes and scrolling never replay it.
+            if (seenKeys.add(row.chatKey())) {
+                Glass.stagger(holder.itemView, position)
+            } else {
+                holder.itemView.animate().cancel()
+                holder.itemView.alpha = 1f
+                holder.itemView.translationY = 0f
             }
         }
 

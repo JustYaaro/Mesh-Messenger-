@@ -52,6 +52,31 @@ object Settings {
     fun setWifiAware(context: Context, value: Boolean) =
         prefs(context).edit().putBoolean("wifi_aware", value).apply()
 
+    /**
+     * Adaptive duty cycling (default ON, Phase 5): with the screen off
+     * and no recent mesh activity the radio drops to scan bursts
+     * (Saver / Deep saver) instead of scanning continuously; screen on,
+     * charging or a live conversation returns to Fast/Balanced. Uses
+     * only screen/charging/battery/activity signals — no motion or
+     * activity-recognition permission. See PowerPolicy.
+     */
+    fun adaptiveBattery(context: Context): Boolean =
+        prefs(context).getBoolean("adaptive_battery", true)
+
+    fun setAdaptiveBattery(context: Context, value: Boolean) =
+        prefs(context).edit().putBoolean("adaptive_battery", value).apply()
+
+    /**
+     * Battery saver (default OFF, Phase 5): forces scan-burst saver
+     * behaviour even with the screen on. Messages still send at once;
+     * incoming mail can wait for the next listening burst.
+     */
+    fun batterySaver(context: Context): Boolean =
+        prefs(context).getBoolean("battery_saver", false)
+
+    fun setBatterySaver(context: Context, value: Boolean) =
+        prefs(context).edit().putBoolean("battery_saver", value).apply()
+
     /** 0 = system, 1 = light, 2 = dark. */
     fun appearance(context: Context): Int = prefs(context).getInt("appearance", 0)
 
@@ -60,14 +85,19 @@ object Settings {
         applyAppearance(context)
     }
 
+    /** Languages with built-in translations (Phase 5 added ur/hi/bn/ar). */
+    val LANGUAGES = listOf("en", "my", "ur", "hi", "bn", "ar")
+
     /**
-     * App language: "en" or "my" (Myanmar). Unset = follow the phone
-     * (Myanmar system language -> Myanmar, anything else -> English).
+     * App language. Unset = follow the phone when its language is one
+     * we ship, otherwise English. Urdu and Arabic are right-to-left;
+     * layouts use start/end so they mirror automatically.
      */
     fun language(context: Context): String {
         val saved = prefs(context).getString("language", null)
-        if (saved == "en" || saved == "my") return saved
-        return if (Locale.getDefault().language == "my") "my" else "en"
+        if (saved != null && saved in LANGUAGES) return saved
+        val system = Locale.getDefault().language
+        return if (system in LANGUAGES) system else "en"
     }
 
     fun setLanguage(context: Context, code: String) =
@@ -78,9 +108,59 @@ object Settings {
     /** Wrap a context so resources resolve in the chosen app language. */
     fun wrap(context: Context): Context {
         val config = Configuration(context.resources.configuration)
-        config.setLocale(locale(context))
+        val locale = locale(context)
+        config.setLocale(locale)
+        // Explicit so Urdu/Arabic mirror even when the phone's own
+        // language is left-to-right.
+        config.setLayoutDirection(locale)
         return context.createConfigurationContext(config)
     }
+
+    /**
+     * Screenshot protection (default OFF): FLAG_SECURE on every screen,
+     * which blocks screenshots/screen recording and blanks the recents
+     * thumbnail. Off by default because it also blocks sharing a
+     * screenshot of your own QR code.
+     */
+    fun screenshotProtection(context: Context): Boolean =
+        prefs(context).getBoolean("screenshot_protection", false)
+
+    fun setScreenshotProtection(context: Context, value: Boolean) =
+        prefs(context).edit().putBoolean("screenshot_protection", value).apply()
+
+    // ------------------------------------------------------ Phase 4 design
+
+    /** Haptic taps for send/receive/reaction/long-press/tab/SOS. */
+    fun haptics(context: Context): Boolean =
+        prefs(context).getBoolean("haptics", true)
+
+    fun setHaptics(context: Context, value: Boolean) =
+        prefs(context).edit().putBoolean("haptics", value).apply()
+
+    /**
+     * Animated aurora background (default ON): blobs drift slowly and
+     * brighten with mesh activity. Paused whenever a screen is hidden;
+     * OFF keeps the static v5 aurora and saves the redraws.
+     */
+    fun animatedAurora(context: Context): Boolean =
+        prefs(context).getBoolean("animated_aurora", true)
+
+    fun setAnimatedAurora(context: Context, value: Boolean) =
+        prefs(context).edit().putBoolean("animated_aurora", value).apply()
+
+    /** Global bubble material: glass (default) / gradient / solid. */
+    fun bubbleStyle(context: Context): BubbleStyle =
+        BubbleStyle.fromId(prefs(context).getString("bubble_style", null))
+
+    fun setBubbleStyle(context: Context, style: BubbleStyle) =
+        prefs(context).edit().putString("bubble_style", style.id).apply()
+
+    /** Launcher icon variant: blue (default) / green / purple / dark. */
+    fun iconVariant(context: Context): IconVariant =
+        IconVariant.fromId(prefs(context).getString("icon_variant", null))
+
+    fun setIconVariant(context: Context, variant: IconVariant) =
+        prefs(context).edit().putString("icon_variant", variant.id).apply()
 
     fun applyAppearance(context: Context) {
         AppCompatDelegate.setDefaultNightMode(

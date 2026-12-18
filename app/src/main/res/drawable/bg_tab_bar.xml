@@ -15,4 +15,14 @@
                 android:centerY="0.22" android:angle="270" />
         </shape>
     </item>
+    <!-- Glass v2: faint shadow edge along the bottom rim. -->
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="34dp" />
+            <gradient android:startColor="#00FFFFFF"
+                android:centerColor="#00FFFFFF"
+                android:endColor="@color/glass_shadow_edge"
+                android:centerY="0.86" android:angle="270" />
+        </shape>
+    </item>
 </layer-list>

@@ -19,7 +19,6 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.BinaryBitmap
@@ -37,7 +36,7 @@ import java.net.URLEncoder
  * QR content: mesh://add/<ID>?name=<urlencoded>&key=<urlencoded base64>
  * Camera permission is requested only when scanning.
  */
-class QrActivity : AppCompatActivity(), SurfaceHolder.Callback, Camera.PreviewCallback {
+class QrActivity : SecureActivity(), SurfaceHolder.Callback, Camera.PreviewCallback {
 
     private var camera: Camera? = null
     private var scanning = false
@@ -52,12 +51,8 @@ class QrActivity : AppCompatActivity(), SurfaceHolder.Callback, Camera.PreviewCa
         )
     }
 
-    override fun attachBaseContext(newBase: Context) {
-        super.attachBaseContext(Settings.wrap(newBase))
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        Settings.applyAppearance(this)
         super.onCreate(savedInstanceState)
         Glass.applyAurora(this)
         val scanMode = intent.getBooleanExtra(EXTRA_SCAN, false)

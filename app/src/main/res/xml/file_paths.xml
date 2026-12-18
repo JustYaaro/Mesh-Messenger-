@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only the shared-APK copy in cacheDir/shared is exposed, and only
+     to the app the user picks in the share chooser. -->
+<paths>
+    <cache-path name="shared_apk" path="shared/" />
+</paths>
