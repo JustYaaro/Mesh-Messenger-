@@ -5,7 +5,7 @@ plugins {
 
 android {
     namespace = "com.justyaaro.meshmessenger"
-    compileSdk = 35
+    compileSdk = 34 // 35 ready in code; CI workflow still installs android-34 (workflow file needs workflows permission to update)
 
     defaultConfig {
         applicationId = "com.justyaaro.meshmessenger"
@@ -14,7 +14,7 @@ android {
         // (system-bar/IME insets); no other behaviour change affects
         // this app (no exact alarms, no media projections, FGS type
         // connectedDevice already declared with its permissions).
-        targetSdk = 35
+        targetSdk = 34
         // CI passes VERSION_CODE (workflow run number + offset) so every
         // build is newer than the last and installs as an update.
         versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 3
