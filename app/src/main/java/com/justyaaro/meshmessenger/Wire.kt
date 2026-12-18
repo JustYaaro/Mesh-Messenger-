@@ -105,11 +105,21 @@ object Wire {
         name: String, about: String, publicKeyB64: String = "",
         ephemeralKeyB64: String = "", ephemeralEpoch: String = "",
         caps: String = "", appVersion: String = ""
-    ): String = build(
-        TYPE_PROFILE, name.take(60), about.take(140), publicKeyB64,
-        ephemeralKeyB64, ephemeralEpoch, caps,
-        VersionGossip.sanitize(appVersion)
-    )
+    ): String {
+        val version = VersionGossip.sanitize(appVersion)
+        // No version to gossip: keep the legacy 6-field form.
+        return if (version.isBlank()) {
+            build(
+                TYPE_PROFILE, name.take(60), about.take(140), publicKeyB64,
+                ephemeralKeyB64, ephemeralEpoch, caps
+            )
+        } else {
+            build(
+                TYPE_PROFILE, name.take(60), about.take(140), publicKeyB64,
+                ephemeralKeyB64, ephemeralEpoch, caps, version
+            )
+        }
+    }
 
     /** Legacy encrypted envelope: static pairwise key, ciphertext only. */
     fun encrypted(cipherB64: String): String = build(TYPE_ENCRYPTED, cipherB64)

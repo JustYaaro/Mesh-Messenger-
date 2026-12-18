@@ -712,10 +712,7 @@ object Store {
                     muted = obj.optBoolean("muted", false),
                     left = obj.optBoolean("left", false),
                     disappearSeconds = obj.optLong("disappearSeconds", 0L),
-                    folder = obj.optString("folder", ""),
-                    appVersion = VersionGossip.sanitize(
-                        obj.optString("appVersion", "")
-                    )
+                    folder = obj.optString("folder", "")
                 )
             )
         }

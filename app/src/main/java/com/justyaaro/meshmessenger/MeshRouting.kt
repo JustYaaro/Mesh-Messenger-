@@ -121,6 +121,14 @@ object MeshRouting {
             hash = hash xor c.code.toLong()
             hash *= 1099511628211L // FNV prime; overflow is intended
         }
+        // MurmurHash3 finalizer: raw FNV-1a top bits barely move when
+        // only the last characters differ (e.g. similar phone IDs), so
+        // every phone rolled the same relay decision. Avalanche first.
+        hash = hash xor (hash ushr 33)
+        hash *= -49064778989728563L // 0xff51afd7ed558ccd
+        hash = hash xor (hash ushr 33)
+        hash *= -4265267296055464877L // 0xc4ceb9fe1a85ec53
+        hash = hash xor (hash ushr 33)
         // Top 53 bits -> double in [0, 1), like Random.nextDouble.
         return (hash ushr 11).toDouble() / (1L shl 53).toDouble()
     }

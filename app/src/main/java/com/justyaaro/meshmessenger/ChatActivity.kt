@@ -585,7 +585,8 @@ class ChatActivity : SecureActivity() {
                 "\n\n" + getString(
                     R.string.disappearing_line,
                     SecurityUi.disappearLabel(
-                        this, Store.disappearTimer(this, contactId)
+                        this@ChatActivity,
+                        Store.disappearTimer(this@ChatActivity, contactId)
                     )
                 )
             )

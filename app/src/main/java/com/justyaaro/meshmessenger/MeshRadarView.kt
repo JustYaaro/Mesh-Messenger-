@@ -97,7 +97,7 @@ class MeshRadarView(context: Context) : View(context) {
             paint.strokeWidth = if (fraction == 1f) 1.4f * density else 1f * density
             paint.color = if (dark) 0x47FFFFFF else 0x59FFFFFF
             if (fraction == 1f) {
-                paint.color = if (dark) 0x66FFFFFF else 0xB3FFFFFF
+                paint.color = if (dark) 0x66FFFFFF else 0xB3FFFFFF.toInt()
             }
             canvas.drawCircle(cx, cy, radius * fraction, paint)
         }

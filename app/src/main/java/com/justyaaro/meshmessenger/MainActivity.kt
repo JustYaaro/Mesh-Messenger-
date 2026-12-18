@@ -1010,11 +1010,16 @@ class MainActivity : SecureActivity() {
         // Phase 5 version gossip: a contact on a newer app version
         // is the offline update channel — ask them to share the APK.
         val myVersion = MeshEngine.myAppVersion(this)
-        val newerPeer = Store.contacts(this)
-            .filter { VersionGossip.isNewer(it.appVersion, myVersion) }
-            .maxWithOrNull { a, b ->
-                VersionGossip.compare(a.appVersion, b.appVersion)
+        var newerPeer: Contact? = null
+        for (candidate in Store.contacts(this)) {
+            if (!VersionGossip.isNewer(candidate.appVersion, myVersion)) continue
+            val current = newerPeer
+            if (current == null ||
+                VersionGossip.compare(candidate.appVersion, current.appVersion) > 0
+            ) {
+                newerPeer = candidate
             }
+        }
         if (newerPeer != null) {
             container.addView(infoCard(
                 getString(
@@ -1091,13 +1096,17 @@ class MainActivity : SecureActivity() {
                 setTextColor(ContextCompat.getColor(this@MainActivity, R.color.ios_label))
             })
             texts.addView(TextView(this).apply {
-                text = "${Identity.format(id)} · ${lastHeardText(lastSeen)}" +
-                    if (contact != null) getString(R.string.in_contacts) else "" +
+                text = buildString {
+                    append("${Identity.format(id)} · ${lastHeardText(lastSeen)}")
+                    if (contact != null) append(getString(R.string.in_contacts))
                     if (!contact?.appVersion.isNullOrBlank()) {
-                        getString(
-                            R.string.peer_version_suffix, contact!!.appVersion
+                        append(
+                            getString(
+                                R.string.peer_version_suffix, contact!!.appVersion
+                            )
                         )
-                    } else ""
+                    }
+                }
                 textSize = 14f
                 setTextColor(
                     ContextCompat.getColor(this@MainActivity, R.color.ios_secondary_label)
