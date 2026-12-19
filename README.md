@@ -22,6 +22,21 @@ That link always serves the newest release — share it as-is. Installing a
 newer APK over the existing app updates it in place, keeping your Mesh ID,
 contacts and messages.
 
+## QR-add one-way chat fix (v7.2)
+
+Scanning a friend's QR gave the scanner their key, so the scanner
+encrypted immediately — but if the scanner's own profile packet
+(carrying their key back) was missed, or could not fragment at all
+on a small-payload phone, the friend never learned the scanner's
+key and silently dropped every message from them, while their own
+messages arrived fine. Now: profile packets air longer and at relay
+priority, repeat after a QR scan, re-air alongside undelivered
+message retries, fall back to a compact key encoding that fits even
+legacy Bluetooth payloads, and a phone that cannot decrypt a message
+asks the sender for their profile instead of just dropping it.
+Both phones should update; chats heal on the next retry once the
+key lands.
+
 ## Wi-Fi Direct fast lane (v7.1)
 
 A 48 KB photo is ~440 Bluetooth advertisement fragments — minutes over

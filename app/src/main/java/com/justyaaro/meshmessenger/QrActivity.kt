@@ -350,13 +350,17 @@ class QrActivity : SecureActivity(), SurfaceHolder.Callback, Camera.PreviewCallb
             return
         }
         val name = uri.getQueryParameter("name") ?: ""
-        val key = uri.getQueryParameter("key") ?: ""
+        val key = CompactKey.expand(uri.getQueryParameter("key") ?: "") ?: ""
         Store.upsertContact(this, id, name)
         if (key.isNotBlank()) {
             Store.applyProfile(this, id, name, "", key)
             MeshEngine.flushPendingInvites(id)
         }
-        MeshEngine.sendProfile(id)
+        // QR add is one-way: we now hold their key and will encrypt
+        // at once, but they do not hold ours yet and would drop
+        // everything we send. Repeat our profile over the next
+        // minute so their phone reliably learns our key.
+        MeshEngine.sendProfileRepeated(id)
         Toast.makeText(
             this,
             if (key.isNotBlank()) {

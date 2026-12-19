@@ -66,7 +66,11 @@ object MeshEngine {
     private const val BROADCAST_ACK_MS = 10_000L
     private const val BROADCAST_OWN_MS = 25_000L
     private const val BROADCAST_RELAY_MS = 15_000L
-    private const val BROADCAST_PROFILE_MS = 12_000L
+    // Profile packets bootstrap the peer's ability to decrypt us at
+    // all; a lost profile means one-way chat (their messages arrive,
+    // ours are dropped as undecryptable). They get a full own-message
+    // window, not a short one.
+    private const val BROADCAST_PROFILE_MS = 30_000L
     private const val BROADCAST_TYPING_MS = 4_000L
 
     // Airtime priority: lower airs first. Acks first (they stop the other
@@ -75,7 +79,9 @@ object MeshEngine {
     private const val PRIO_ACK = 0
     private const val PRIO_OWN = 1
     private const val PRIO_RELAY = 2
-    private const val PRIO_PROFILE = 3
+    // Same tier as relays: key exchange must not starve behind relay
+    // traffic, or the peer never learns our key (one-way chat).
+    private const val PRIO_PROFILE = 2
     private const val PRIO_TYPING = 4
     // Short enough that store-and-forward retries (every ~2 min, same packet
     // id) are reprocessed and re-acked, long enough to stop relay loops.
@@ -519,6 +525,12 @@ object MeshEngine {
 
     private val lastRetryAt = HashMap<String, Long>()
 
+    /** contactId -> last profile re-aired alongside message retries. */
+    private val lastProfileAirAt = HashMap<String, Long>()
+
+    /** senderId -> last key-heal (profile request + own profile). */
+    private val lastKeyHealAt = HashMap<String, Long>()
+
     /** Bumped on panic wipe so paced media chunks stop firing. */
     @Volatile private var mediaGeneration = 0
     private var retryScheduled = false
@@ -616,6 +628,8 @@ object MeshEngine {
         synchronized(lock) { heardPacketTimes.clear() }
         lastRetryAt.clear()
         lastProfileRequestAt.clear()
+        lastProfileAirAt.clear()
+        lastKeyHealAt.clear()
         openChatId = null
         myId = ""
     }
@@ -830,7 +844,7 @@ object MeshEngine {
     fun sendProfile(toId: String) {
         val context = appContext ?: return
         val (epoch, ephemeralKey) = Crypto.myEphemeral(context)
-        sendPayload(
+        val sent = sendPayload(
             toId,
             Wire.profile(
                 Identity.myName(context),
@@ -843,6 +857,44 @@ object MeshEngine {
             ),
             null
         )
+        if (sent) return
+        // The full profile (~290 bytes with two X.509 keys) cannot
+        // fragment on this phone (tiny BLE payload): without a
+        // fallback it would silently never air, the peer would never
+        // learn our key, and every encrypted message to them would
+        // be dropped while theirs arrive — one-way chat. Send a
+        // minimal profile with the compact key encoding instead;
+        // about/ephemeral/version are dropped, the long-term key is
+        // what unblocks decryption.
+        val compactKey = CompactKey.compact(Crypto.myPublicKeyB64(context))
+            ?: return
+        sendPayload(
+            toId,
+            Wire.profile(
+                Identity.myName(context).take(20),
+                "",
+                compactKey,
+                "",
+                "",
+                Crypto.CAPS,
+                ""
+            ),
+            null
+        )
+    }
+
+    /**
+     * Profile now and twice more over the next minute. Used after a
+     * QR scan add: the scanner already holds the peer's key and will
+     * encrypt immediately, so the peer learning OUR key is the one
+     * thing standing between a working chat and one-way messages.
+     * A single 30s air window can be missed entirely (scan duty
+     * cycling, queue contention), so repeat it.
+     */
+    fun sendProfileRepeated(toId: String) {
+        sendProfile(toId)
+        handler.postDelayed({ sendProfile(toId) }, 20_000L)
+        handler.postDelayed({ sendProfile(toId) }, 60_000L)
     }
 
     /** Asks a contact to (re)send their profile (key/ephemeral refresh). */
@@ -1217,6 +1269,18 @@ object MeshEngine {
             }
             if (now - last < interval) continue
             lastRetryAt[message.uid] = now
+            // An undelivered direct message may be undelivered because
+            // the peer never received our profile/key (QR add is
+            // one-way: the scanner encrypts at once, the scanned
+            // phone drops what it cannot decrypt). Re-air our profile
+            // alongside retries, throttled, so the key lands and a
+            // later retry decrypts instead of dropping forever.
+            if (Store.group(context, contactId) == null &&
+                now - (lastProfileAirAt[contactId] ?: 0L) >= 45_000L
+            ) {
+                lastProfileAirAt[contactId] = now
+                sendProfile(contactId)
+            }
             if ((message.kind == MsgKind.PHOTO ||
                     message.kind == MsgKind.VOICE) &&
                 message.mediaB64.isNotEmpty()
@@ -1777,10 +1841,19 @@ object MeshEngine {
                         return
                     }
                     Crypto.DecryptStatus.FAILED -> {
-                        // Key mismatch (reinstall?) — share our profile
-                        // so both sides re-exchange keys, and drop the
-                        // undecryptable.
-                        sendProfile(senderId)
+                        // Key mismatch (reinstall?) or we never received
+                        // their key at all (QR add: they scanned us,
+                        // encrypt to us, and we hold no key for them).
+                        // Share our profile AND ask for theirs, so both
+                        // sides re-exchange keys; their retry then
+                        // decrypts. Throttled: retries arrive every
+                        // ~15s and must not spam profile packets.
+                        val now = System.currentTimeMillis()
+                        if (now - (lastKeyHealAt[senderId] ?: 0L) >= 30_000L) {
+                            lastKeyHealAt[senderId] = now
+                            sendProfile(senderId)
+                            requestProfile(senderId)
+                        }
                         return
                     }
                 }
@@ -1930,9 +2003,15 @@ object MeshEngine {
             }
             Wire.TYPE_PROFILE -> {
                 if (f.size < 2) return
+                // Keys may arrive compact-encoded (small-payload
+                // phones); expand to X.509 before storing so ECDH
+                // and safety numbers see the canonical form. A
+                // malformed compact key is treated as absent.
                 val newKey = Store.applyProfile(
-                    context, senderId, f[0], f[1], f.getOrNull(2) ?: "",
-                    f.getOrNull(3) ?: "", f.getOrNull(4) ?: "",
+                    context, senderId, f[0], f[1],
+                    CompactKey.expand(f.getOrNull(2) ?: "") ?: "",
+                    CompactKey.expand(f.getOrNull(3) ?: "") ?: "",
+                    f.getOrNull(4) ?: "",
                     f.getOrNull(5) ?: "", f.getOrNull(6) ?: ""
                 )
                 if (newKey) {

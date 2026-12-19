@@ -13,6 +13,45 @@ class SecurityCoreTest {
     private fun root(seed: Byte): ByteArray = ByteArray(32) { seed }
 
     @Test
+    fun compactKeyRoundTripsRealP256Key() {
+        val generator = java.security.KeyPairGenerator.getInstance("EC")
+        generator.initialize(
+            java.security.spec.ECGenParameterSpec("secp256r1")
+        )
+        val x509 = java.util.Base64.getEncoder()
+            .encodeToString(generator.generateKeyPair().public.encoded)
+        assertEquals(124, x509.length)
+        val compact = CompactKey.compact(x509)
+        assertNotNull(compact)
+        assertEquals(89, compact!!.length)
+        assertEquals(x509, CompactKey.expand(compact))
+        // Plain X.509 fields pass through; garbage compact is absent.
+        assertEquals(x509, CompactKey.expand(x509))
+        assertNull(CompactKey.expand("!not-base64!!"))
+        assertNull(CompactKey.compact("AAAA"))
+    }
+
+    @Test
+    fun compactProfileFragmentsOnLegacyPayload() {
+        // Regression: QR-add one-way chat. The full profile (two
+        // X.509 keys) cannot fragment at the 8-byte legacy payload
+        // (16 fragments max), so it never aired and the peer never
+        // learned our key. The compact minimal profile must fit.
+        val generator = java.security.KeyPairGenerator.getInstance("EC")
+        generator.initialize(
+            java.security.spec.ECGenParameterSpec("secp256r1")
+        )
+        val x509 = java.util.Base64.getEncoder()
+            .encodeToString(generator.generateKeyPair().public.encoded)
+        val full = Wire.profile("Yaaro", "about", x509, x509, "abcd1234", "r2,g2,m3", "7.2")
+        assertNull(Packet.fragment("ABCDEFGH", "K7X29QPD", full, 8))
+        val compact = Wire.profile(
+            "Yaaro", "", CompactKey.compact(x509)!!, "", "", "r2,g2,m3", ""
+        )
+        assertNotNull(Packet.fragment("ABCDEFGH", "K7X29QPD", compact, 8))
+    }
+
+    @Test
     fun chainMessageKeysAreUniqueAndAdvance() {
         var chain = Ratchet.initialChainKey(root(1), "chain:A->B")
         val keys = mutableSetOf<String>()

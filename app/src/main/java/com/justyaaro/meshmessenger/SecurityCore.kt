@@ -159,6 +159,73 @@ object PinHash {
         pin.length in 4..8 && pin.all { it.isDigit() }
 }
 
+/**
+ * Compact EC P-256 public-key encoding for profile packets.
+ *
+ * A profile packet carries the long-term key AND an ephemeral key as
+ * base64 X.509 (124 chars each), ~290 bytes total. On a phone whose
+ * BLE fragment payload is tiny (legacy advertising: 8 bytes, at most
+ * 16 fragments = 128 bytes) that profile can never fragment, so it
+ * silently never airs — and the peer, never receiving our key, drops
+ * every encrypted message we send while their plaintext messages to
+ * us arrive fine (one-way chat after a QR add).
+ *
+ * The compact form drops the fixed 26-byte X.509 header and keeps
+ * only the 65-byte uncompressed point: "!" + base64(point) = 89
+ * chars. Receivers expand it back to the exact X.509 form before
+ * storing, so stored keys and ECDH are unchanged. Only used when
+ * the full profile cannot fragment on this phone; older versions
+ * that cannot expand it receive nothing they could use before
+ * either (the full profile never reached them), so no regression.
+ */
+object CompactKey {
+
+    private const val MARKER = "!"
+
+    // X.509 SubjectPublicKeyInfo header for EC P-256, before the
+    // 65-byte uncompressed point (0x04 || X || Y).
+    private val X509_PREFIX = byteArrayOf(
+        0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2A, 0x86.toByte(),
+        0x48, 0xCE.toByte(), 0x3D, 0x02, 0x01, 0x06, 0x08, 0x2A,
+        0x86.toByte(), 0x48, 0xCE.toByte(), 0x3D, 0x03, 0x01, 0x07,
+        0x03, 0x42, 0x00
+    )
+
+    /** Base64 X.509 -> "!" + base64(point); null if not a P-256 key. */
+    fun compact(x509B64: String): String? {
+        val raw = try {
+            java.util.Base64.getDecoder().decode(x509B64)
+        } catch (e: Exception) {
+            return null
+        }
+        if (raw.size != X509_PREFIX.size + 65) return null
+        if (!raw.copyOfRange(0, X509_PREFIX.size).contentEquals(X509_PREFIX)) {
+            return null
+        }
+        val point = raw.copyOfRange(X509_PREFIX.size, raw.size)
+        if (point[0] != 0x04.toByte()) return null
+        return MARKER + java.util.Base64.getEncoder().encodeToString(point)
+    }
+
+    /**
+     * Wire key field -> base64 X.509 for storage/ECDH. Plain X.509
+     * fields pass through unchanged; a malformed compact field
+     * returns null so the caller treats the key as absent instead
+     * of storing garbage.
+     */
+    fun expand(field: String): String? {
+        if (!field.startsWith(MARKER)) return field
+        val point = try {
+            java.util.Base64.getDecoder().decode(field.substring(1))
+        } catch (e: Exception) {
+            return null
+        }
+        if (point.size != 65 || point[0] != 0x04.toByte()) return null
+        return java.util.Base64.getEncoder()
+            .encodeToString(X509_PREFIX + point)
+    }
+}
+
 /** Disappearing-message expiry arithmetic. */
 object Disappearing {
 

@@ -18,7 +18,7 @@ android {
         // CI passes VERSION_CODE (workflow run number + offset) so every
         // build is newer than the last and installs as an update.
         versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 3
-        versionName = System.getenv("VERSION_NAME") ?: "7.1"
+        versionName = System.getenv("VERSION_NAME") ?: "7.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
