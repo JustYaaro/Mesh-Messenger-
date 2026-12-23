@@ -72,6 +72,8 @@ class ChatActivity : SecureActivity() {
 
     private var replyingTo: ChatMessage? = null
     private var editing: ChatMessage? = null
+    /** Last mic/send state; null until first layout, so no morph then. */
+    private var sendButtonHasText: Boolean? = null
     private var lastTypingSentAt = 0L
     private var lastDraftSavedAt = 0L
 
@@ -805,9 +807,23 @@ class ChatActivity : SecureActivity() {
     private fun updateSendButton() {
         val hasText = messageInput.text.toString().trim().isNotEmpty()
         // Mic <-> send morph, camera hides while typing (WhatsApp).
+        // This runs on every keystroke, so only a real state change
+        // swaps the icon and plays the morph; re-typing inside the
+        // same state must not restart anything.
+        val changed = sendButtonHasText != null &&
+            sendButtonHasText != hasText
+        sendButtonHasText = hasText
         sendButton.setImageResource(
             if (hasText) R.drawable.ic_arrow_up else R.drawable.ic_mic
         )
+        if (changed && !Glass.reducedMotion(this)) {
+            sendButton.animate().cancel()
+            sendButton.scaleX = 0.85f
+            sendButton.scaleY = 0.85f
+            sendButton.animate().scaleX(1f).scaleY(1f)
+                .setStartDelay(0).setDuration(140)
+                .setInterpolator(Glass.spring).start()
+        }
         sendButton.contentDescription = getString(
             if (hasText) R.string.send else R.string.voice_label
         )

@@ -25,6 +25,7 @@ import android.provider.Settings as SystemSettings
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -74,6 +75,9 @@ object Glass {
 
     val spring: TimeInterpolator = SpringInterpolator()
 
+    /** Ease-out for press-down: feedback must start immediately. */
+    private val easeOut: TimeInterpolator = DecelerateInterpolator()
+
     /**
      * Paints the aurora behind an activity. [subtle] is the chat
      * variant (stronger scrim so bubbles stay readable); [theme] is
@@ -94,15 +98,46 @@ object Glass {
      * Springy press feedback: shrink a touch while pressed, spring
      * back on release. Returns false from the touch listener so
      * clicks, long-presses and ripples keep working exactly as before.
+     *
+     * Motion rules (Emil): press is a tens-of-times-a-day action, so
+     * it stays near-imperceptible — 100ms ease-out down, 180ms spring
+     * back, scale clamped to 0.94..0.98 (deeper shrinks read as a
+     * cartoon squash on small glass buttons). No scale at all under
+     * reduced motion. Sliding the finger off the view releases the
+     * press, sliding back on re-presses. Every animate() call sets
+     * startDelay and interpolator explicitly: ViewPropertyAnimator
+     * is reused per view, so a stagger delay or spring interpolator
+     * left over from an entrance would otherwise leak into presses.
      */
     fun pressable(view: View, scale: Float = 0.96f) {
+        val target = scale.coerceIn(0.94f, 0.98f)
+        var pressed = false
+        fun press(v: View) {
+            if (pressed || reducedMotion(v.context)) return
+            pressed = true
+            v.animate().cancel()
+            v.animate().scaleX(target).scaleY(target)
+                .setStartDelay(0).setDuration(100)
+                .setInterpolator(easeOut).start()
+        }
+        fun release(v: View) {
+            if (!pressed) return
+            pressed = false
+            v.animate().cancel()
+            v.animate().scaleX(1f).scaleY(1f)
+                .setStartDelay(0).setDuration(180)
+                .setInterpolator(spring).start()
+        }
         view.setOnTouchListener { v, event ->
             when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> v.animate()
-                    .scaleX(scale).scaleY(scale).setDuration(110).start()
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> v.animate()
-                    .scaleX(1f).scaleY(1f).setDuration(320)
-                    .setInterpolator(spring).start()
+                MotionEvent.ACTION_DOWN -> press(v)
+                MotionEvent.ACTION_MOVE -> {
+                    val inside = event.x >= 0f && event.y >= 0f &&
+                        event.x <= v.width && event.y <= v.height
+                    if (inside) press(v) else release(v)
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL,
+                MotionEvent.ACTION_OUTSIDE -> release(v)
             }
             false
         }
@@ -114,6 +149,7 @@ object Glass {
      * the right, for outgoing). No-op transforms under reduced motion.
      */
     fun entrance(view: View, fromX: Float = 0f) {
+        view.animate().cancel()
         if (reducedMotion(view.context)) {
             view.alpha = 1f
             view.translationX = 0f
@@ -122,28 +158,39 @@ object Glass {
             view.scaleY = 1f
             return
         }
+        // UI entrances stay under 300ms; start near final size
+        // (0.97, never a deep shrink) and rise 12dp, not raw px,
+        // so the travel reads the same on every density.
+        val density = view.resources.displayMetrics.density
         view.alpha = 0f
-        view.translationY = 26f
+        view.translationY = 12f * density
         view.translationX = fromX
-        view.scaleX = 0.94f
-        view.scaleY = 0.94f
+        view.scaleX = 0.97f
+        view.scaleY = 0.97f
         view.animate().alpha(1f).translationY(0f).translationX(0f)
-            .scaleX(1f).scaleY(1f).setDuration(420)
+            .scaleX(1f).scaleY(1f)
+            .setStartDelay(0).setDuration(240)
             .setInterpolator(spring).start()
     }
 
-    /** Staggered list entrance; [index] capped so long lists stay snappy. */
+    /**
+     * Staggered list entrance; delay and duration capped so the
+     * last row lands within ~440ms total (was ~910ms, which made
+     * the chat list feel like it was still loading).
+     */
     fun stagger(view: View, index: Int) {
-        if (reducedMotion(view.context) || index > 10) {
+        view.animate().cancel()
+        if (reducedMotion(view.context) || index > 6) {
             view.alpha = 1f
             view.translationY = 0f
             return
         }
+        val density = view.resources.displayMetrics.density
         view.alpha = 0f
-        view.translationY = 34f
+        view.translationY = 10f * density
         view.animate().alpha(1f).translationY(0f)
-            .setStartDelay(index.coerceAtLeast(0) * 45L)
-            .setDuration(460).setInterpolator(spring).start()
+            .setStartDelay(index.coerceAtLeast(0) * 30L)
+            .setDuration(260).setInterpolator(spring).start()
     }
 
     // ---------------------------------------------------------- blur v2
@@ -168,6 +215,9 @@ object Glass {
         }
     }
 
+    /** Running blur pulse per view, so a re-open cancels the old one. */
+    private val blurPulses = java.util.WeakHashMap<View, ValueAnimator>()
+
     /**
      * Short RenderEffect blur pulse (API 31+): the screen starts
      * frosted and sharpens as it springs in — the glass "focusing"
@@ -177,9 +227,17 @@ object Glass {
     fun blurPulse(view: View) {
         if (Build.VERSION.SDK_INT < 31 || reducedMotion(view.context)) return
         try {
+            // Full-screen blur is the most expensive effect in the
+            // app; keep it short and never stack two on one view.
+            blurPulses.remove(view)?.cancel()
             val animator = ValueAnimator.ofFloat(22f, 0f)
-            animator.duration = 340L
+            animator.duration = 220L
+            blurPulses[view] = animator
             animator.addUpdateListener { animation ->
+                if (!view.isAttachedToWindow) {
+                    animation.cancel()
+                    return@addUpdateListener
+                }
                 val radius = (animation.animatedValue as Float)
                     .coerceAtLeast(0.1f)
                 view.setRenderEffect(
@@ -190,10 +248,12 @@ object Glass {
             }
             animator.addListener(object : android.animation.AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: android.animation.Animator) {
+                    blurPulses.remove(view)
                     view.setRenderEffect(null)
                 }
 
                 override fun onAnimationCancel(animation: android.animation.Animator) {
+                    blurPulses.remove(view)
                     view.setRenderEffect(null)
                 }
             })

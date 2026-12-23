@@ -231,9 +231,9 @@ class MainActivity : SecureActivity() {
             }
         // Force a full repaint of the aurora backdrop on switch.
         window.decorView.invalidate()
-        Glass.entrance(
-            listOf(chatsPane, profilePane, nearbyPane, settingsPane)[tab]
-        )
+        // No pane entrance on tab switch: tabs are peers used dozens
+        // of times a session, so the pane swaps instantly and only
+        // the capsule slide shows where you landed.
         val blue = ContextCompat.getColor(this, R.color.ios_blue)
         val gray = Color.parseColor("#8E8E93")
         val icons = listOf(
@@ -303,7 +303,9 @@ class MainActivity : SecureActivity() {
                 capsule.animate().cancel()
                 capsule.translationX = target
             } else {
-                capsule.animate().translationX(target).setDuration(440)
+                capsule.animate().cancel()
+                capsule.animate().translationX(target)
+                    .setStartDelay(0).setDuration(240)
                     .setInterpolator(Glass.spring).start()
             }
             capsulePositioned = true
