@@ -66,7 +66,7 @@
             android:layout_height="wrap_content"
             android:layout_marginBottom="3dp"
             android:adjustViewBounds="true"
-            android:elevation="3dp"
+            android:elevation="1dp"
             android:maxHeight="280dp"
             android:scaleType="centerCrop"
             android:visibility="gone" />
@@ -75,7 +75,7 @@
             android:id="@+id/messageText"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:elevation="3dp"
+            android:elevation="1dp"
             android:lineSpacingMultiplier="1.15"
             android:paddingStart="15dp"
             android:paddingTop="9dp"

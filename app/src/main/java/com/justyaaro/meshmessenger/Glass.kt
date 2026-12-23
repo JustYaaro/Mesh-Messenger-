@@ -1,7 +1,6 @@
 package com.justyaaro.meshmessenger
 
 import android.animation.TimeInterpolator
-import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.ActivityOptions
 import android.app.Dialog
@@ -14,11 +13,8 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.RadialGradient
-import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.graphics.drawable.Drawable
-import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.LayerDrawable
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -32,28 +28,26 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Liquid Glass visual system, v3 (Phase 4 + glass-everywhere pass).
+ * Unified Liquid Glass system, v4.
  *
- * Glass surfaces are XML layer-list drawables (translucent gradient
- * fill, diagonal refraction streak, bright specular rim, top sheen,
- * faint bottom shadow edge, inset inner highlight rim, pressed state
- * on interactive surfaces) so they render
- * identically from minSdk 26 up. Real backdrop blur: on API 31+ glass
- * sheets use window blur-behind (values-v31/themes.xml, reinforced by
- * [blurBehind] for dialogs we show), and chat-open plays a short
- * RenderEffect blur pulse over the incoming screen. Android Views
- * expose no true in-window backdrop blur for the tab/nav bars —
- * RenderEffect there would blur the bar's own content — so those keep
- * the translucent material + specular rim over the aurora, which is
- * the honest feasible equivalent. Older versions get the same
- * material over the dimmed backdrop; nothing breaks.
+ * One rule, applied everywhere: glass is only for floating chrome
+ * that sits over scrolling content — nav bar, tab bar + capsule,
+ * chat composer, sheets/dialogs, circular chrome buttons, date and
+ * reaction chips. Everything that IS content (chat rows, settings
+ * cards, search, chips, tiles, avatars, bubbles by default) is a
+ * flat solid surface from the surface_* tokens with one hairline
+ * stroke and one radius scale: cards/rows 20dp, sheet 30dp, tab bar
+ * 34dp, bubbles 22dp with a 7dp tail, chips/buttons pill.
  *
- * Radii scale, used consistently: sheet 30dp, tab bar 34dp (capsule
- * pill), cards/rows 24dp, bubbles 22dp with a 7dp tail corner,
- * chips/buttons pill.
+ * The glass material itself is two layers only (translucent fill +
+ * one top sheen, 1dp rim) in the bg_* drawables, identical on every
+ * chrome surface. Real backdrop blur exists only where Android
+ * supports it honestly: window blur-behind for sheets/dialogs on
+ * API 31+ (28dp). No full-screen blur pulses, no refraction stacks:
+ * they cost frames on low-end phones and read as noise.
  *
- * This object also supplies what XML can't: the animated aurora the
- * glass refracts, spring motion, and activity transitions.
+ * This object supplies what XML can't: the quiet aurora behind the
+ * chrome, spring motion, and activity transitions.
  */
 object Glass {
 
@@ -205,7 +199,7 @@ object Glass {
      * radius consistent if a dialog uses a different theme. No-op
      * below API 31, where the translucent sheet + dim is the fallback.
      */
-    fun blurBehind(dialog: Dialog, radiusDp: Int = 40) {
+    fun blurBehind(dialog: Dialog, radiusDp: Int = 28) {
         if (Build.VERSION.SDK_INT < 31) return
         try {
             val window = dialog.window ?: return
@@ -217,113 +211,6 @@ object Glass {
         } catch (e: Exception) {
             // Blur is decoration; the sheet still shows without it.
         }
-    }
-
-    /** Running blur pulse per view, so a re-open cancels the old one. */
-    private val blurPulses = java.util.WeakHashMap<View, ValueAnimator>()
-
-    /**
-     * Short RenderEffect blur pulse (API 31+): the screen starts
-     * frosted and sharpens as it springs in — the glass "focusing"
-     * feel. Always clears the effect at the end; no-op on older
-     * versions or under reduced motion.
-     */
-    fun blurPulse(view: View) {
-        if (Build.VERSION.SDK_INT < 31 || reducedMotion(view.context)) return
-        try {
-            // Full-screen blur is the most expensive effect in the
-            // app; keep it short and never stack two on one view.
-            blurPulses.remove(view)?.cancel()
-            val animator = ValueAnimator.ofFloat(22f, 0f)
-            animator.duration = 220L
-            blurPulses[view] = animator
-            animator.addUpdateListener { animation ->
-                if (!view.isAttachedToWindow) {
-                    animation.cancel()
-                    return@addUpdateListener
-                }
-                val radius = (animation.animatedValue as Float)
-                    .coerceAtLeast(0.1f)
-                view.setRenderEffect(
-                    RenderEffect.createBlurEffect(
-                        radius, radius, Shader.TileMode.CLAMP
-                    )
-                )
-            }
-            animator.addListener(object : android.animation.AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: android.animation.Animator) {
-                    blurPulses.remove(view)
-                    view.setRenderEffect(null)
-                }
-
-                override fun onAnimationCancel(animation: android.animation.Animator) {
-                    blurPulses.remove(view)
-                    view.setRenderEffect(null)
-                }
-            })
-            animator.start()
-        } catch (e: Exception) {
-            view.setRenderEffect(null)
-        }
-    }
-
-    /**
-     * Wraps a code-built [base] drawable in the same Liquid Glass v3
-     * material stack the XML drawables use: diagonal refraction
-     * streak, top sheen, bottom shadow edge and an inset inner
-     * highlight rim. [cornerRadii] matches the base shape (null for
-     * ovals). Used by chat bubbles, avatars and theme swatches so
-     * code-built surfaces refract exactly like XML ones.
-     */
-    fun glassLayers(
-        base: Drawable,
-        cornerRadii: FloatArray?,
-        density: Float,
-        dark: Boolean,
-        oval: Boolean = false
-    ): LayerDrawable {
-        fun layer(
-            orientation: GradientDrawable.Orientation, colors: IntArray
-        ): GradientDrawable = GradientDrawable(orientation, colors).apply {
-            shape = if (oval) GradientDrawable.OVAL
-            else GradientDrawable.RECTANGLE
-            if (!oval && cornerRadii != null) this.cornerRadii = cornerRadii
-        }
-        val refraction = layer(
-            GradientDrawable.Orientation.TL_BR,
-            intArrayOf(
-                if (dark) 0x26FFFFFF else 0x38FFFFFF,
-                0x00FFFFFF,
-                if (dark) 0x0FFFFFFF else 0x14FFFFFF
-            )
-        )
-        val sheen = layer(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(if (dark) 0x33FFFFFF else 0x66FFFFFF, 0x00FFFFFF)
-        )
-        val bottomEdge = layer(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(
-                0x00FFFFFF,
-                if (dark) 0x33000000 else 0x1A2A3A66
-            )
-        )
-        val innerRim = GradientDrawable().apply {
-            shape = if (oval) GradientDrawable.OVAL
-            else GradientDrawable.RECTANGLE
-            if (!oval && cornerRadii != null) this.cornerRadii = cornerRadii
-            setColor(Color.TRANSPARENT)
-            setStroke(
-                (1f * density).toInt().coerceAtLeast(1),
-                if (dark) 0x40FFFFFF else 0x80FFFFFF.toInt()
-            )
-        }
-        val result = LayerDrawable(
-            arrayOf(base, refraction, sheen, bottomEdge, innerRim)
-        )
-        val inset = (1f * density).toInt().coerceAtLeast(1)
-        result.setLayerInset(4, inset, inset, inset, inset)
-        return result
     }
 
     // ------------------------------------------------------ transitions
@@ -485,7 +372,7 @@ object Glass {
             // follow mesh activity via intensity; subtle (chat) keeps
             // them quieter so bubbles stay readable.
             val blobs = theme.blobs(dark)
-            val strength = (if (subtle) 0.55f else 1f) *
+            val strength = (if (subtle) 0.4f else 0.7f) *
                 (0.72f + 0.5f * intensity.coerceIn(0f, 1f))
             val drift = AuroraMath.driftPx(w, intensity)
             val baseAlpha = if (dark) 115 else 95
@@ -514,37 +401,12 @@ object Glass {
                 w * 0.75f, theme.accentEnd, (baseAlpha - 6) * strength
             )
 
-            // Diagonal light streak + top sheen: the bright source
-            // every glass surface above appears to refract. One
-            // rotated gradient rect, cheap enough for the drift tick.
-            paint.shader = LinearGradient(
-                0f, 0f, w, 0f,
-                intArrayOf(
-                    0x00FFFFFF,
-                    if (dark) 0x14FFFFFF else 0x2EFFFFFF,
-                    0x00FFFFFF
-                ),
-                floatArrayOf(0.32f, 0.5f, 0.68f),
-                Shader.TileMode.CLAMP
-            )
-            canvas.save()
-            canvas.rotate(-18f, w / 2f, h / 2f)
-            canvas.drawRect(-w * 0.3f, -h * 0.3f, w * 1.3f, h * 1.3f, paint)
-            canvas.restore()
-            paint.shader = LinearGradient(
-                0f, 0f, 0f, h * 0.35f,
-                if (dark) 0x1FFFFFFF else 0x4DFFFFFF, 0x00FFFFFF,
-                Shader.TileMode.CLAMP
-            )
-            canvas.drawRect(0f, 0f, w, h * 0.35f, paint)
-            paint.shader = null
-
             // Readability scrim over the aurora.
             paint.shader = null
             paint.color = if (dark) {
-                Color.argb(if (subtle) 96 else 52, 3, 5, 12)
+                Color.argb(if (subtle) 110 else 72, 3, 5, 12)
             } else {
-                Color.argb(if (subtle) 104 else 56, 255, 255, 255)
+                Color.argb(if (subtle) 118 else 80, 255, 255, 255)
             }
             canvas.drawRect(0f, 0f, w, h, paint)
 

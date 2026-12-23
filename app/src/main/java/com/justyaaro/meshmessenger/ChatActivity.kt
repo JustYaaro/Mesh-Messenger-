@@ -152,7 +152,6 @@ class ChatActivity : SecureActivity() {
             )
         )
         // Glass focusing in: brief RenderEffect blur pulse (API 31+).
-        window.decorView.post { Glass.blurPulse(window.decorView) }
         onBackPressedDispatcher.addCallback(
             this, object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
@@ -405,7 +404,7 @@ class ChatActivity : SecureActivity() {
                 isFocusable = true
                 contentDescription = label
                 setBackgroundResource(R.drawable.bg_glass_row)
-                elevation = dp(3).toFloat()
+                elevation = dp(0).toFloat()
                 setPadding(dp(14), dp(10), dp(14), dp(10))
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
@@ -473,12 +472,7 @@ class ChatActivity : SecureActivity() {
                 cornerRadius = dp(14).toFloat()
                 setStroke(dp(1), 0x59FFFFFF)
             }
-            val swatch = Glass.glassLayers(
-                swatchBase,
-                FloatArray(8) { dp(14).toFloat() },
-                resources.displayMetrics.density,
-                Glass.isDark(this)
-            )
+            val swatch = swatchBase
             val row = pickerRow(getString(themeNames.getValue(theme)), swatch) {
                 Store.setChatTheme(this, chatKey, theme)
                 auroraAnimator?.stop()
@@ -1318,7 +1312,7 @@ class ChatActivity : SecureActivity() {
                 cell.addView(ImageView(this).apply {
                     setImageResource(tile.icon)
                     background = getDrawable(tile.tileBg)
-                    elevation = dp(4).toFloat()
+                    elevation = dp(1).toFloat()
                     setPadding(dp(15), dp(15), dp(15), dp(15))
                     contentDescription = tile.label
                     layoutParams = LinearLayout.LayoutParams(dp(58), dp(58))
@@ -2389,9 +2383,9 @@ class ChatActivity : SecureActivity() {
                     BubbleStyle.GLASS -> GradientDrawable(
                         GradientDrawable.Orientation.TOP_BOTTOM,
                         if (dark) {
-                            intArrayOf(0xC7454550.toInt(), 0x8C2E2E36.toInt())
+                            intArrayOf(0xE0454550.toInt(), 0xD12E2E36.toInt())
                         } else {
-                            intArrayOf(0xE0FFFFFF.toInt(), 0xADFFFFFF.toInt())
+                            intArrayOf(0xF2FFFFFF.toInt(), 0xE6FFFFFF.toInt())
                         }
                     )
                     BubbleStyle.GRADIENT -> GradientDrawable(
@@ -2411,14 +2405,11 @@ class ChatActivity : SecureActivity() {
                 )
             }
             base.cornerRadii = radii
-            // Liquid Glass v3 stack (refraction, sheen, bottom edge,
-            // inner rim) for glass/gradient; SOLID stays exactly the
-            // flat material the user picked in bubble style settings.
-            val result: Drawable = if (bubbleStyle == BubbleStyle.SOLID) {
-                base
-            } else {
-                Glass.glassLayers(base, radii, density, dark)
-            }
+            // Unified v4: bubbles are content, not chrome — no glass
+            // stack on any style. GLASS keeps only its translucent
+            // fill (the user's chosen bubble style), GRADIENT its
+            // gradient, SOLID stays flat.
+            val result: Drawable = base
             if (bubbleCache.size > 24) bubbleCache.clear()
             bubbleCache[key] = result
             return result.constantState?.newDrawable() ?: result
@@ -2626,7 +2617,7 @@ class ChatActivity : SecureActivity() {
                 holder.text.background = null
                 holder.text.elevation = 0f
             } else {
-                holder.text.elevation = 3f * density
+                holder.text.elevation = 1f * density
                 holder.text.background = bubbleBackground(
                     ctx, message.outgoing, lastInGroup
                 )

@@ -108,7 +108,7 @@ class WelcomeActivity : SecureActivity() {
             setTextColor(Color.WHITE)
             setBackgroundResource(R.drawable.bg_primary_button)
             stateListAnimator = null
-            elevation = dp(10).toFloat()
+            elevation = dp(2).toFloat()
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(56)
             )
@@ -231,7 +231,7 @@ class WelcomeActivity : SecureActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundResource(R.drawable.bg_group_card)
-            elevation = dp(5).toFloat()
+            elevation = dp(1).toFloat()
             setPadding(dp(16), dp(16), dp(16), dp(16))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -281,7 +281,7 @@ class WelcomeActivity : SecureActivity() {
             setBackgroundResource(R.drawable.bg_logo_squircle)
             setPadding(dp(20), dp(20), dp(20), dp(20))
             setImageResource(R.drawable.ic_launcher_foreground)
-            elevation = dp(16).toFloat()
+            elevation = dp(4).toFloat()
             contentDescription = getString(R.string.app_name)
         })
         column.addView(title(getString(R.string.app_name)))
@@ -385,7 +385,7 @@ class WelcomeActivity : SecureActivity() {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
                 setBackgroundResource(R.drawable.bg_id_card)
-                elevation = dp(8).toFloat()
+                elevation = dp(2).toFloat()
                 setPadding(dp(18), dp(18), dp(18), dp(18))
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -428,7 +428,7 @@ class WelcomeActivity : SecureActivity() {
             )
             setBackgroundResource(R.drawable.bg_glass_button)
             stateListAnimator = null
-            elevation = dp(5).toFloat()
+            elevation = dp(1).toFloat()
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(56)
             ).apply { topMargin = dp(16) }
@@ -447,7 +447,7 @@ class WelcomeActivity : SecureActivity() {
                 )
                 setBackgroundResource(R.drawable.bg_glass_button)
                 stateListAnimator = null
-                elevation = dp(5).toFloat()
+                elevation = dp(1).toFloat()
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, dp(56)
                 ).apply { topMargin = dp(10) }

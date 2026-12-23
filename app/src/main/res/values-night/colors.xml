@@ -23,28 +23,22 @@
     <color name="ios_bubble_in_text">#FFFFFF</color>
     <color name="ic_launcher_background">#2E7CF6</color>
     <!-- Liquid Glass materials -->
-    <color name="glass_fill">#8C28282E</color>
-    <color name="glass_fill_strong">#B82E2E36</color>
-    <color name="glass_fill_soft">#5928282E</color>
-    <color name="glass_stroke">#47FFFFFF</color>
-    <color name="glass_sheen">#33FFFFFF</color>
-    <color name="glass_shadow_edge">#33000000</color>
-    <color name="bubble_in_fill">#A63A3A44</color>
-    <color name="bubble_in_stroke">#47FFFFFF</color>
+    <color name="glass_fill_strong">#D924242C</color>
+    <color name="glass_stroke">#40FFFFFF</color>
+    <color name="glass_sheen">#1FFFFFFF</color>
     <color name="quote_fill">#2E64D2FF</color>
     <color name="quote_stroke">#33FFFFFF</color>
 
-    <!-- Liquid Glass v3 gradient/refraction tokens -->
-    <color name="glass_fill_top">#A633333B</color>
-    <color name="glass_fill_bottom">#73222228</color>
-    <color name="glass_strong_top">#D13A3A44</color>
-    <color name="glass_strong_bottom">#9928282E</color>
-    <color name="glass_soft_top">#7333333B</color>
-    <color name="glass_soft_bottom">#40222228</color>
-    <color name="glass_pressed">#CC454550</color>
-    <color name="glass_highlight">#40FFFFFF</color>
-    <color name="glass_refraction">#26FFFFFF</color>
-    <color name="glass_refract_soft">#0FFFFFFF</color>
-    <color name="bubble_in_top">#C7454550</color>
-    <color name="bubble_in_bottom">#8C2E2E36</color>
+    <!-- Unified glass v4 tokens: glass = floating chrome only; surface_* = flat content -->
+    <color name="glass_strong_top">#D92A2A32</color>
+    <color name="glass_strong_bottom">#CC1E1E26</color>
+    <color name="glass_soft_top">#992E2E36</color>
+    <color name="glass_soft_bottom">#73222228</color>
+    <color name="glass_pressed">#E63A3A44</color>
+    <color name="surface_solid">#1C1C22</color>
+    <color name="surface_pressed">#26262E</color>
+    <color name="surface_chip">#23232B</color>
+    <color name="surface_search">#1E1E26</color>
+    <color name="surface_stroke">#24FFFFFF</color>
+    <color name="bubble_in_solid">#2C2C34</color>
 </resources>

@@ -62,25 +62,25 @@ right-to-left and the layout mirrors. Settings → Language switches the
 whole app immediately; by default the app follows the phone when its
 language is one of these, otherwise English.
 
-## Design (Liquid Glass v3, Phase 4 + glass-everywhere pass)
+## Design (unified Liquid Glass v4)
 
-The whole UI uses an iOS 26-style Liquid Glass system: every surface —
-chat list rows, chat header, bubbles, composer pill, tab bar, dialogs,
-settings cards, chips, buttons, avatars, radar orbs — uses the same
-material stack (translucent gradient fill, diagonal refraction streak,
-specular rim, top sheen, faint bottom shadow edge, inset inner
-highlight rim, pressed state on interactive surfaces, one consistent
-radii scale) over an ambient aurora gradient with a diagonal light
-streak, plus a floating glass tab bar with a spring-sliding capsule.
-Dialog text fields are glass pills and dialog lists brighten like
-glass when pressed. The QR code itself stays on plain white so it
-scans reliably, and the Solid bubble style stays flat as chosen.
-On Android 12+ (API 31) glass sheets get a real window blur-behind and
-opening a chat plays a short RenderEffect blur pulse as the screen
-springs in; Android Views expose no true in-window backdrop blur for
-the tab/nav bars, so those keep the translucent material over the
-aurora. On older versions the same material sits over the dimmed
-backdrop — nothing breaks.
+One rule everywhere: glass is only for floating chrome that sits over
+scrolling content — chat header, composer pill, floating tab bar with
+its spring-sliding capsule, sheets/dialogs, circular chrome buttons,
+date and reaction chips. The glass material is two layers only
+(translucent fill, one top sheen, 1dp rim), identical on every chrome
+surface. Everything that is content — chat rows, settings cards,
+search, chips, buttons, icon tiles, avatars, radar card — is a flat
+solid surface with one hairline stroke and one radius scale, over a
+quiet ambient aurora. Dialog text fields are flat pills on the glass
+sheet. The QR code itself stays on plain white so it scans reliably,
+and the Solid bubble style stays flat as chosen; Glass/Gradient bubble
+styles keep their fill but carry no extra glass stack. On Android 12+
+(API 31) glass sheets get a real window blur-behind (28dp); Android
+Views expose no true in-window backdrop blur for the tab/nav bars, so
+those keep the translucent material over the aurora. On older
+versions the same material sits over the dimmed backdrop — nothing
+breaks.
 
 Phase 4 adds, all visual/tactile only (IDs, contacts, messages, keys
 and the wire protocol are untouched, and there is still no INTERNET

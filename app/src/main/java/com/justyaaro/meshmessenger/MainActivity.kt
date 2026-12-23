@@ -399,7 +399,7 @@ class MainActivity : SecureActivity() {
                     if (selected) R.drawable.bg_send_circle
                     else R.drawable.bg_glass_chip
                 )
-                elevation = dp(3).toFloat()
+                elevation = dp(0).toFloat()
                 setPadding(dp(14), dp(7), dp(14), dp(7))
                 isClickable = true
                 isFocusable = true
@@ -1057,7 +1057,7 @@ class MainActivity : SecureActivity() {
             android.widget.LinearLayout.LayoutParams.MATCH_PARENT, dp(320)
         ).apply { bottomMargin = dp(6) }
         radar.setBackgroundResource(R.drawable.bg_group_card)
-        radar.elevation = dp(4).toFloat()
+        radar.elevation = dp(1).toFloat()
         radar.onNodeTap = { id ->
             val contact = Store.contact(this, id)
             val name = contact?.displayName() ?: Identity.format(id)
@@ -1085,7 +1085,7 @@ class MainActivity : SecureActivity() {
                 isClickable = true
                 isFocusable = true
                 setBackgroundResource(R.drawable.bg_glass_row)
-                elevation = dp(4).toFloat()
+                elevation = dp(1).toFloat()
                 layoutParams = android.widget.LinearLayout.LayoutParams(
                     android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
                     android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
@@ -1913,7 +1913,7 @@ class MainActivity : SecureActivity() {
             orientation = android.widget.LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.CENTER_VERTICAL
             setBackgroundResource(R.drawable.bg_group_card)
-            elevation = dp(4).toFloat()
+            elevation = dp(1).toFloat()
             setPadding(dp(16), dp(10), dp(16), dp(10))
             layoutParams = android.widget.LinearLayout.LayoutParams(
                 android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
@@ -1964,7 +1964,7 @@ class MainActivity : SecureActivity() {
             )
         )
         setBackgroundResource(R.drawable.bg_group_card)
-        elevation = dp(4).toFloat()
+        elevation = dp(1).toFloat()
         setPadding(dp(16), dp(14), dp(16), dp(14))
         isClickable = true
         isFocusable = true
@@ -1981,7 +1981,7 @@ class MainActivity : SecureActivity() {
         textSize = 15f
         setTextColor(ContextCompat.getColor(this@MainActivity, R.color.ios_label))
         setBackgroundResource(R.drawable.bg_group_card)
-        elevation = dp(4).toFloat()
+        elevation = dp(1).toFloat()
         setPadding(dp(16), dp(14), dp(16), dp(14))
     }
 
@@ -2119,25 +2119,16 @@ class MainActivity : SecureActivity() {
                         0x8CFFFFFF.toInt()
                     )
                 }
-                // Faint glass sheen across the top of the photo orb.
-                val sheen = android.graphics.drawable.GradientDrawable(
-                    android.graphics.drawable.GradientDrawable.Orientation
-                        .TOP_BOTTOM,
-                    intArrayOf(0x33FFFFFF, 0x00FFFFFF)
-                ).apply {
-                    shape = android.graphics.drawable.GradientDrawable.OVAL
-                }
                 avatarView.background =
                     android.graphics.drawable.LayerDrawable(
                         arrayOf(
                             android.graphics.drawable.BitmapDrawable(
                                 resources, circle
                             ),
-                            sheen,
                             ring
                         )
                     )
-                avatarView.elevation = 3f * resources.displayMetrics.density
+                avatarView.elevation = 0f
             }
         }
     }

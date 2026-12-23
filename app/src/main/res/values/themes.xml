@@ -11,7 +11,7 @@
         <item name="android:fontFamily">sans-serif</item>
         <item name="alertDialogTheme">@style/Theme.MeshMessenger.AlertDialog</item>
         <item name="colorControlActivated">@color/ios_blue</item>
-        <item name="colorControlHighlight">@color/glass_fill_soft</item>
+        <item name="colorControlHighlight">@color/surface_pressed</item>
         <item name="android:colorEdgeEffect">@color/ios_blue</item>
         <item name="switchStyle">@style/Widget.Mesh.Switch</item>
     </style>
@@ -47,11 +47,11 @@
         <item name="android:windowExitAnimation">@anim/sheet_exit</item>
     </style>
 
-    <!-- Glass pill input for every dialog text field (programmatic
+    <!-- Flat pill input for every dialog text field (programmatic
          EditTexts in dialogs pick this up from the dialog theme;
          layout inputs keep their own explicit backgrounds). -->
     <style name="Widget.Mesh.EditText" parent="Widget.AppCompat.EditText">
-        <item name="android:background">@drawable/bg_input_pill</item>
+        <item name="android:background">@drawable/bg_dialog_input</item>
         <item name="android:minHeight">52dp</item>
         <item name="android:paddingStart">18dp</item>
         <item name="android:paddingTop">14dp</item>
@@ -61,7 +61,7 @@
         <item name="android:textColorHint">@color/ios_secondary_label</item>
     </style>
 
-    <!-- Glass switch: frosted thumb, blue-glass track when on. -->
+    <!-- Switch: frosted thumb, blue-glass track when on. -->
     <style name="Widget.Mesh.Switch"
         parent="Widget.AppCompat.CompoundButton.Switch">
         <item name="thumbTint">@color/switch_thumb</item>

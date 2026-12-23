@@ -1,13 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Sheet grabber: frosted glass pill. -->
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item>
-        <shape android:shape="rectangle">
-            <corners android:radius="999dp" />
-            <gradient android:startColor="@color/glass_highlight"
-                android:centerColor="@color/ios_tertiary_label"
-                android:endColor="@color/ios_tertiary_label" android:angle="270" />
-            <stroke android:width="1dp" android:color="@color/glass_stroke" />
-        </shape>
-    </item>
-</layer-list>
+<!-- Flat content surface (unified system v4: no glass on content). -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <corners android:radius="999dp" />
+    <solid android:color="@color/ios_tertiary_label" />
+</shape>

@@ -69,7 +69,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="18dp"
             android:background="@drawable/bg_group_card"
-            android:elevation="4dp"
+            android:elevation="1dp"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:padding="14dp">
@@ -125,7 +125,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="7dp"
             android:background="@drawable/bg_group_card"
-            android:elevation="4dp"
+            android:elevation="1dp"
             android:orientation="vertical"
             android:paddingStart="16dp"
             android:paddingEnd="16dp">
@@ -157,7 +157,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="7dp"
             android:background="@drawable/bg_group_card"
-            android:elevation="4dp"
+            android:elevation="1dp"
             android:orientation="vertical">
 
             <TextView
@@ -270,7 +270,7 @@
             android:id="@+id/profileSaveButton"
             android:layout_width="match_parent"
             android:layout_height="56dp"
-            android:elevation="8dp"
+            android:elevation="2dp"
             android:layout_marginTop="28dp"
             android:background="@drawable/bg_primary_button"
             android:stateListAnimator="@null"

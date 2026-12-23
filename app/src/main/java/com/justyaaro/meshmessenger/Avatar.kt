@@ -5,10 +5,10 @@ import android.graphics.drawable.GradientDrawable
 import android.widget.TextView
 
 /**
- * iOS-style initial avatars: a glossy gradient orb with the first letter
+ * Initial avatars: a flat gradient circle with the first letter
  * of the display name. The gradient is derived from the Mesh ID, so the
- * same person always gets the same colors on every phone. A top specular
- * sheen and a bright rim ring give it the Liquid Glass finish.
+ * same person always gets the same colors on every phone. Flat
+ * material (unified v4: avatars are content, not glass chrome).
  */
 object Avatar {
 
@@ -32,7 +32,7 @@ object Avatar {
         return GRADIENTS[Math.abs(hash) % GRADIENTS.size]
     }
 
-    /** Turns [view] into a circular glass avatar showing the initial of [name]. */
+    /** Turns [view] into a circular avatar showing the initial of [name]. */
     fun bind(view: TextView, name: String, id: String) {
         val initial = name.trim().firstOrNull { it.isLetterOrDigit() }
             ?.uppercaseChar()?.toString() ?: "?"
@@ -45,11 +45,7 @@ object Avatar {
             shape = GradientDrawable.OVAL
             setStroke((1.2f * density).toInt().coerceAtLeast(1), 0x59FFFFFF)
         }
-        // Liquid Glass v3 stack: refraction, sheen, bottom edge,
-        // inner highlight rim over the gradient orb.
-        view.background = Glass.glassLayers(
-            base, null, density, Glass.isDark(view.context), oval = true
-        )
-        view.elevation = 3f * density
+        view.background = base
+        view.elevation = 0f
     }
 }

@@ -95,7 +95,7 @@ class QrActivity : SecureActivity(), SurfaceHolder.Callback, Camera.PreviewCallb
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setBackgroundResource(R.drawable.bg_id_card)
-            elevation = dp(10).toFloat()
+            elevation = dp(2).toFloat()
             setPadding(dp(18), dp(18), dp(18), dp(18))
         }
         qrCard.addView(ImageView(this).apply {
@@ -129,7 +129,7 @@ class QrActivity : SecureActivity(), SurfaceHolder.Callback, Camera.PreviewCallb
             setTextColor(Color.WHITE)
             setBackgroundResource(R.drawable.bg_primary_button)
             stateListAnimator = null
-            elevation = dp(8).toFloat()
+            elevation = dp(2).toFloat()
             Glass.pressable(this, 0.97f)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(56)
@@ -150,7 +150,7 @@ class QrActivity : SecureActivity(), SurfaceHolder.Callback, Camera.PreviewCallb
             )
             setBackgroundResource(R.drawable.bg_glass_button)
             stateListAnimator = null
-            elevation = dp(4).toFloat()
+            elevation = dp(1).toFloat()
             Glass.pressable(this, 0.97f)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(56)
@@ -195,7 +195,7 @@ class QrActivity : SecureActivity(), SurfaceHolder.Callback, Camera.PreviewCallb
             setTypeface(null, android.graphics.Typeface.BOLD)
             setTextColor(Color.WHITE)
             setBackgroundResource(R.drawable.bg_glass_dark_chip)
-            elevation = dp(8).toFloat()
+            elevation = dp(2).toFloat()
             gravity = Gravity.CENTER
             setPadding(dp(20), dp(12), dp(20), dp(12))
         }
@@ -214,7 +214,7 @@ class QrActivity : SecureActivity(), SurfaceHolder.Callback, Camera.PreviewCallb
             setTextColor(Color.WHITE)
             setBackgroundResource(R.drawable.bg_glass_dark_chip)
             stateListAnimator = null
-            elevation = dp(8).toFloat()
+            elevation = dp(2).toFloat()
             setPadding(dp(28), dp(12), dp(28), dp(12))
             Glass.pressable(this, 0.94f)
             setOnClickListener { toggleTorch() }
