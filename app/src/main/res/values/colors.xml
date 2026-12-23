@@ -24,16 +24,18 @@
     <color name="ic_launcher_background">#2E7CF6</color>
     <!-- Liquid Glass materials -->
     <color name="glass_fill_strong">#D9FFFFFF</color>
-    <color name="glass_stroke">#99FFFFFF</color>
-    <color name="glass_sheen">#40FFFFFF</color>
+    <color name="glass_stroke">#B3FFFFFF</color>
+    <color name="glass_sheen">#59FFFFFF</color>
     <color name="quote_fill">#2E5AC8FA</color>
     <color name="quote_stroke">#4DFFFFFF</color>
 
-    <!-- Unified glass v4 tokens: glass = floating chrome only; surface_* = flat content -->
-    <color name="glass_strong_top">#E6FFFFFF</color>
-    <color name="glass_strong_bottom">#CCFFFFFF</color>
-    <color name="glass_soft_top">#B8FFFFFF</color>
-    <color name="glass_soft_bottom">#8CFFFFFF</color>
+    <!-- Apple iOS 26 glass v5 tokens: glass = floating chrome only; surface_* = flat content -->
+    <color name="glass_specular">#E6FFFFFF</color>
+    <color name="glass_edge_shadow">#14000000</color>
+    <color name="glass_strong_top">#D1FFFFFF</color>
+    <color name="glass_strong_bottom">#ADFFFFFF</color>
+    <color name="glass_soft_top">#99FFFFFF</color>
+    <color name="glass_soft_bottom">#73FFFFFF</color>
     <color name="glass_pressed">#F2FFFFFF</color>
     <color name="surface_solid">#FFFFFF</color>
     <color name="surface_pressed">#E9EEF6</color>

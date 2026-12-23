@@ -28,7 +28,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Unified Liquid Glass system, v4.
+ * Apple iOS 26 Liquid Glass system, v5.
  *
  * One rule, applied everywhere: glass is only for floating chrome
  * that sits over scrolling content — nav bar, tab bar + capsule,
@@ -39,12 +39,15 @@ import kotlin.math.sin
  * stroke and one radius scale: cards/rows 20dp, sheet 30dp, tab bar
  * 34dp, bubbles 22dp with a 7dp tail, chips/buttons pill.
  *
- * The glass material itself is two layers only (translucent fill +
- * one top sheen, 1dp rim) in the bg_* drawables, identical on every
- * chrome surface. Real backdrop blur exists only where Android
- * supports it honestly: window blur-behind for sheets/dialogs on
- * API 31+ (28dp). No full-screen blur pulses, no refraction stacks:
- * they cost frames on low-end phones and read as noise.
+ * iOS 26 material on floating chrome only: clearer translucent
+ * fill so content/aurora shows through, a bright specular rim
+ * inset inside the edge, one top sheen and a faint lower edge for
+ * thickness — identical on every chrome surface, never on content.
+ * Press is a spring (see pressable). Real backdrop blur exists only
+ * where Android supports it honestly: window blur-behind for
+ * sheets/dialogs on API 31+ (36dp, thicker for bigger surfaces).
+ * No full-screen blur pulses, no refraction stacks: they cost
+ * frames on low-end phones and read as noise.
  *
  * This object supplies what XML can't: the quiet aurora behind the
  * chrome, spring motion, and activity transitions.
@@ -199,7 +202,7 @@ object Glass {
      * radius consistent if a dialog uses a different theme. No-op
      * below API 31, where the translucent sheet + dim is the fallback.
      */
-    fun blurBehind(dialog: Dialog, radiusDp: Int = 28) {
+    fun blurBehind(dialog: Dialog, radiusDp: Int = 36) {
         if (Build.VERSION.SDK_INT < 31) return
         try {
             val window = dialog.window ?: return
