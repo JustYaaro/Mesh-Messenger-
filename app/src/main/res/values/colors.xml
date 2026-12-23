@@ -33,4 +33,18 @@
     <color name="bubble_in_stroke">#E6FFFFFF</color>
     <color name="quote_fill">#2E5AC8FA</color>
     <color name="quote_stroke">#4DFFFFFF</color>
+
+    <!-- Liquid Glass v3 gradient/refraction tokens -->
+    <color name="glass_fill_top">#A6FFFFFF</color>
+    <color name="glass_fill_bottom">#73FFFFFF</color>
+    <color name="glass_strong_top">#D1FFFFFF</color>
+    <color name="glass_strong_bottom">#99FFFFFF</color>
+    <color name="glass_soft_top">#73FFFFFF</color>
+    <color name="glass_soft_bottom">#40FFFFFF</color>
+    <color name="glass_pressed">#E6FFFFFF</color>
+    <color name="glass_highlight">#80FFFFFF</color>
+    <color name="glass_refraction">#38FFFFFF</color>
+    <color name="glass_refract_soft">#14FFFFFF</color>
+    <color name="bubble_in_top">#E0FFFFFF</color>
+    <color name="bubble_in_bottom">#ADFFFFFF</color>
 </resources>

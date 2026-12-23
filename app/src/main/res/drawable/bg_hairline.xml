@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Separator hairline fading at both ends, like light on a glass edge. -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
-    <solid android:color="@color/ios_separator" />
+    <gradient android:startColor="#00FFFFFF"
+        android:centerColor="@color/ios_separator"
+        android:endColor="#00FFFFFF" android:angle="0" />
 </shape>

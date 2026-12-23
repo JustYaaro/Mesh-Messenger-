@@ -62,12 +62,19 @@ right-to-left and the layout mirrors. Settings → Language switches the
 whole app immediately; by default the app follows the phone when its
 language is one of these, otherwise English.
 
-## Design (v6.3 — Liquid Glass v2, Phase 4)
+## Design (Liquid Glass v3, Phase 4 + glass-everywhere pass)
 
-The whole UI uses an iOS 26-style Liquid Glass system: translucent glass
-cards, bubbles and sheets with a specular rim (bright top edge, faint
-bottom shadow edge, one consistent radii scale) over an ambient aurora
-gradient, and a floating glass tab bar with a spring-sliding capsule.
+The whole UI uses an iOS 26-style Liquid Glass system: every surface —
+chat list rows, chat header, bubbles, composer pill, tab bar, dialogs,
+settings cards, chips, buttons, avatars, radar orbs — uses the same
+material stack (translucent gradient fill, diagonal refraction streak,
+specular rim, top sheen, faint bottom shadow edge, inset inner
+highlight rim, pressed state on interactive surfaces, one consistent
+radii scale) over an ambient aurora gradient with a diagonal light
+streak, plus a floating glass tab bar with a spring-sliding capsule.
+Dialog text fields are glass pills and dialog lists brighten like
+glass when pressed. The QR code itself stays on plain white so it
+scans reliably, and the Solid bubble style stays flat as chosen.
 On Android 12+ (API 31) glass sheets get a real window blur-behind and
 opening a chat plays a short RenderEffect blur pulse as the screen
 springs in; Android Views expose no true in-window backdrop blur for

@@ -10,7 +10,6 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.LayerDrawable
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
@@ -466,7 +465,7 @@ class ChatActivity : SecureActivity() {
         )
         for (theme in ChatTheme.values()) {
             val blobs = theme.blobs(Glass.isDark(this))
-            val swatch = GradientDrawable(
+            val swatchBase = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
                 intArrayOf(blobs[0], blobs[1], theme.accentEnd)
             ).apply {
@@ -474,6 +473,12 @@ class ChatActivity : SecureActivity() {
                 cornerRadius = dp(14).toFloat()
                 setStroke(dp(1), 0x59FFFFFF)
             }
+            val swatch = Glass.glassLayers(
+                swatchBase,
+                FloatArray(8) { dp(14).toFloat() },
+                resources.displayMetrics.density,
+                Glass.isDark(this)
+            )
             val row = pickerRow(getString(themeNames.getValue(theme)), swatch) {
                 Store.setChatTheme(this, chatKey, theme)
                 auroraAnimator?.stop()
@@ -2356,12 +2361,16 @@ class ChatActivity : SecureActivity() {
                 for (i in radii.indices) radii[i] = big
             }
             val base: GradientDrawable
-            val sheen: GradientDrawable?
             if (outgoing) {
                 base = when (bubbleStyle) {
+                    // Slightly translucent so the aurora tints the
+                    // glass; still deep enough for white text.
                     BubbleStyle.GLASS -> GradientDrawable(
                         GradientDrawable.Orientation.TOP_BOTTOM,
-                        intArrayOf(theme.accentStart, theme.accentEnd)
+                        intArrayOf(
+                            withAlpha(theme.accentStart, 0.94f),
+                            withAlpha(theme.accentEnd, 0.97f)
+                        )
                     )
                     BubbleStyle.GRADIENT -> GradientDrawable(
                         GradientDrawable.Orientation.TL_BR,
@@ -2372,19 +2381,19 @@ class ChatActivity : SecureActivity() {
                     }
                 }
                 base.setStroke(
-                    (1f * density).toInt().coerceAtLeast(1), 0x40FFFFFF
-                )
-                sheen = if (bubbleStyle == BubbleStyle.SOLID) null
-                else GradientDrawable(
-                    GradientDrawable.Orientation.TOP_BOTTOM,
-                    intArrayOf(0x59FFFFFF, 0x00FFFFFF)
+                    (1f * density).toInt().coerceAtLeast(1), 0x59FFFFFF
                 )
             } else {
                 val blobs = theme.blobs(dark)
                 base = when (bubbleStyle) {
-                    BubbleStyle.GLASS -> GradientDrawable().apply {
-                        setColor(if (dark) 0xA63A3A44.toInt() else 0xC7FFFFFF.toInt())
-                    }
+                    BubbleStyle.GLASS -> GradientDrawable(
+                        GradientDrawable.Orientation.TOP_BOTTOM,
+                        if (dark) {
+                            intArrayOf(0xC7454550.toInt(), 0x8C2E2E36.toInt())
+                        } else {
+                            intArrayOf(0xE0FFFFFF.toInt(), 0xADFFFFFF.toInt())
+                        }
+                    )
                     BubbleStyle.GRADIENT -> GradientDrawable(
                         GradientDrawable.Orientation.TL_BR,
                         intArrayOf(
@@ -2400,20 +2409,15 @@ class ChatActivity : SecureActivity() {
                     (1f * density).toInt().coerceAtLeast(1),
                     if (dark) 0x47FFFFFF else 0xE6FFFFFF.toInt()
                 )
-                sheen = if (bubbleStyle == BubbleStyle.SOLID) null
-                else GradientDrawable(
-                    GradientDrawable.Orientation.TOP_BOTTOM,
-                    intArrayOf(
-                        if (dark) 0x33FFFFFF else 0x66FFFFFF, 0x00FFFFFF
-                    )
-                )
             }
             base.cornerRadii = radii
-            val result: Drawable = if (sheen == null) {
+            // Liquid Glass v3 stack (refraction, sheen, bottom edge,
+            // inner rim) for glass/gradient; SOLID stays exactly the
+            // flat material the user picked in bubble style settings.
+            val result: Drawable = if (bubbleStyle == BubbleStyle.SOLID) {
                 base
             } else {
-                sheen.cornerRadii = radii
-                LayerDrawable(arrayOf<Drawable>(base, sheen))
+                Glass.glassLayers(base, radii, density, dark)
             }
             if (bubbleCache.size > 24) bubbleCache.clear()
             bubbleCache[key] = result

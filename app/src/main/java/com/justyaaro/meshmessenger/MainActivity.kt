@@ -2116,8 +2116,16 @@ class MainActivity : SecureActivity() {
                     setStroke(
                         (1.2f * resources.displayMetrics.density).toInt()
                             .coerceAtLeast(1),
-                        0x59FFFFFF
+                        0x8CFFFFFF.toInt()
                     )
+                }
+                // Faint glass sheen across the top of the photo orb.
+                val sheen = android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation
+                        .TOP_BOTTOM,
+                    intArrayOf(0x33FFFFFF, 0x00FFFFFF)
+                ).apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
                 }
                 avatarView.background =
                     android.graphics.drawable.LayerDrawable(
@@ -2125,6 +2133,7 @@ class MainActivity : SecureActivity() {
                             android.graphics.drawable.BitmapDrawable(
                                 resources, circle
                             ),
+                            sheen,
                             ring
                         )
                     )

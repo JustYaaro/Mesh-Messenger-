@@ -160,20 +160,18 @@ class WelcomeActivity : SecureActivity() {
                     marginStart = dp(4)
                     marginEnd = dp(4)
                 }
-                background = android.graphics.drawable.GradientDrawable().apply {
+                background = android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation
+                        .TOP_BOTTOM,
+                    if (selected) {
+                        intArrayOf(0xFF59B8FF.toInt(), 0xFF007AFF.toInt())
+                    } else {
+                        intArrayOf(0x8CFFFFFF.toInt(), 0x59FFFFFF)
+                    }
+                ).apply {
                     shape = android.graphics.drawable.GradientDrawable.RECTANGLE
                     cornerRadius = dp(4).toFloat()
-                    setColor(
-                        if (selected) {
-                            ContextCompat.getColor(
-                                this@WelcomeActivity, R.color.ios_blue
-                            )
-                        } else {
-                            ContextCompat.getColor(
-                                this@WelcomeActivity, R.color.ios_tertiary_label
-                            )
-                        }
-                    )
+                    setStroke(dp(1).coerceAtLeast(1), 0x59FFFFFF)
                 }
             }
             dotsRow.addView(dot)

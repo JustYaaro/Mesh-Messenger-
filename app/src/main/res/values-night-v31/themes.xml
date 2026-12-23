@@ -6,12 +6,16 @@
         <item name="android:windowBackground">@drawable/bg_sheet</item>
         <item name="android:windowIsTranslucent">true</item>
         <item name="android:backgroundDimEnabled">true</item>
-        <item name="android:backgroundDimAmount">0.30</item>
+        <item name="android:backgroundDimAmount">0.26</item>
         <item name="android:windowBlurBehindEnabled">true</item>
-        <item name="android:windowBlurBehindRadius">32dp</item>
+        <item name="android:windowBlurBehindRadius">40dp</item>
         <item name="android:windowAnimationStyle">@style/Animation.MeshSheet</item>
         <item name="android:textColorPrimary">@color/ios_label</item>
         <item name="android:textColorSecondary">@color/ios_secondary_label</item>
         <item name="buttonBarButtonStyle">@style/Widget.MeshSheet.Button</item>
+        <item name="editTextStyle">@style/Widget.Mesh.EditText</item>
+        <item name="android:listSelector">@drawable/bg_glass_list_selector</item>
+        <item name="android:listDivider">@drawable/bg_hairline</item>
+        <item name="android:textColorHint">@color/ios_secondary_label</item>
     </style>
 </resources>

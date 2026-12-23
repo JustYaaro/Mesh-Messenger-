@@ -153,6 +153,12 @@ class MeshRadarView(context: Context) : View(context) {
             )
             canvas.drawCircle(x, y, orbRadius, paint)
             paint.shader = null
+            // Glass specular highlight, top-left of the orb.
+            paint.color = withAlpha(0x59FFFFFF, alpha)
+            canvas.drawCircle(
+                x - orbRadius * 0.38f, y - orbRadius * 0.45f,
+                orbRadius * 0.32f, paint
+            )
             // Specular rim.
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = 1.2f * density
@@ -237,6 +243,12 @@ class MeshRadarView(context: Context) : View(context) {
         )
         canvas.drawCircle(cx, cy, orbRadius, paint)
         paint.shader = null
+        // Glass specular highlight, top-left of the orb.
+        paint.color = 0x59FFFFFF
+        canvas.drawCircle(
+            cx - orbRadius * 0.38f, cy - orbRadius * 0.45f,
+            orbRadius * 0.32f, paint
+        )
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 1.4f * density
         paint.color = 0xB3FFFFFF.toInt()

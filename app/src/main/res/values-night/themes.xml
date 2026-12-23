@@ -10,6 +10,10 @@
         <item name="android:windowLightNavigationBar">false</item>
         <item name="android:fontFamily">sans-serif</item>
         <item name="alertDialogTheme">@style/Theme.MeshMessenger.AlertDialog</item>
+        <item name="colorControlActivated">@color/ios_blue</item>
+        <item name="colorControlHighlight">@color/glass_fill_soft</item>
+        <item name="android:colorEdgeEffect">@color/ios_blue</item>
+        <item name="switchStyle">@style/Widget.Mesh.Switch</item>
     </style>
 
     <!-- Glass sheet: translucent rounded material, dimmed backdrop,
@@ -20,11 +24,15 @@
         <item name="android:windowBackground">@drawable/bg_sheet</item>
         <item name="android:windowIsTranslucent">true</item>
         <item name="android:backgroundDimEnabled">true</item>
-        <item name="android:backgroundDimAmount">0.38</item>
+        <item name="android:backgroundDimAmount">0.34</item>
         <item name="android:windowAnimationStyle">@style/Animation.MeshSheet</item>
         <item name="android:textColorPrimary">@color/ios_label</item>
         <item name="android:textColorSecondary">@color/ios_secondary_label</item>
         <item name="buttonBarButtonStyle">@style/Widget.MeshSheet.Button</item>
+        <item name="editTextStyle">@style/Widget.Mesh.EditText</item>
+        <item name="android:listSelector">@drawable/bg_glass_list_selector</item>
+        <item name="android:listDivider">@drawable/bg_hairline</item>
+        <item name="android:textColorHint">@color/ios_secondary_label</item>
     </style>
 
     <style name="Widget.MeshSheet.Button"

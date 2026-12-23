@@ -10,6 +10,10 @@
         <item name="android:windowLightNavigationBar">true</item>
         <item name="android:fontFamily">sans-serif</item>
         <item name="alertDialogTheme">@style/Theme.MeshMessenger.AlertDialog</item>
+        <item name="colorControlActivated">@color/ios_blue</item>
+        <item name="colorControlHighlight">@color/glass_fill_soft</item>
+        <item name="android:colorEdgeEffect">@color/ios_blue</item>
+        <item name="switchStyle">@style/Widget.Mesh.Switch</item>
     </style>
 
     <!-- Glass sheet: translucent rounded material, dimmed backdrop,
@@ -20,11 +24,15 @@
         <item name="android:windowBackground">@drawable/bg_sheet</item>
         <item name="android:windowIsTranslucent">true</item>
         <item name="android:backgroundDimEnabled">true</item>
-        <item name="android:backgroundDimAmount">0.38</item>
+        <item name="android:backgroundDimAmount">0.34</item>
         <item name="android:windowAnimationStyle">@style/Animation.MeshSheet</item>
         <item name="android:textColorPrimary">@color/ios_label</item>
         <item name="android:textColorSecondary">@color/ios_secondary_label</item>
         <item name="buttonBarButtonStyle">@style/Widget.MeshSheet.Button</item>
+        <item name="editTextStyle">@style/Widget.Mesh.EditText</item>
+        <item name="android:listSelector">@drawable/bg_glass_list_selector</item>
+        <item name="android:listDivider">@drawable/bg_hairline</item>
+        <item name="android:textColorHint">@color/ios_secondary_label</item>
     </style>
 
     <style name="Widget.MeshSheet.Button"
@@ -37,5 +45,26 @@
     <style name="Animation.MeshSheet" parent="@android:style/Animation">
         <item name="android:windowEnterAnimation">@anim/sheet_enter</item>
         <item name="android:windowExitAnimation">@anim/sheet_exit</item>
+    </style>
+
+    <!-- Glass pill input for every dialog text field (programmatic
+         EditTexts in dialogs pick this up from the dialog theme;
+         layout inputs keep their own explicit backgrounds). -->
+    <style name="Widget.Mesh.EditText" parent="Widget.AppCompat.EditText">
+        <item name="android:background">@drawable/bg_input_pill</item>
+        <item name="android:minHeight">52dp</item>
+        <item name="android:paddingStart">18dp</item>
+        <item name="android:paddingTop">14dp</item>
+        <item name="android:paddingEnd">18dp</item>
+        <item name="android:paddingBottom">14dp</item>
+        <item name="android:textColor">@color/ios_label</item>
+        <item name="android:textColorHint">@color/ios_secondary_label</item>
+    </style>
+
+    <!-- Glass switch: frosted thumb, blue-glass track when on. -->
+    <style name="Widget.Mesh.Switch"
+        parent="Widget.AppCompat.CompoundButton.Switch">
+        <item name="thumbTint">@color/switch_thumb</item>
+        <item name="trackTint">@color/switch_track</item>
     </style>
 </resources>

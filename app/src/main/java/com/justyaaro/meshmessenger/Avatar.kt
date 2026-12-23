@@ -1,9 +1,7 @@
 package com.justyaaro.meshmessenger
 
 import android.graphics.Color
-import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.LayerDrawable
 import android.widget.TextView
 
 /**
@@ -47,12 +45,11 @@ object Avatar {
             shape = GradientDrawable.OVAL
             setStroke((1.2f * density).toInt().coerceAtLeast(1), 0x59FFFFFF)
         }
-        // Specular sheen across the top of the orb.
-        val sheen = GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(0x4DFFFFFF, 0x00FFFFFF)
-        ).apply { shape = GradientDrawable.OVAL }
-        view.background = LayerDrawable(arrayOf<Drawable>(base, sheen))
+        // Liquid Glass v3 stack: refraction, sheen, bottom edge,
+        // inner highlight rim over the gradient orb.
+        view.background = Glass.glassLayers(
+            base, null, density, Glass.isDark(view.context), oval = true
+        )
         view.elevation = 3f * density
     }
 }
