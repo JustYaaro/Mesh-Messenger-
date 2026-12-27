@@ -45,4 +45,12 @@
     <color name="bubble_in_solid">#1F2C34</color>
     <color name="wa_chip_selected">#005C4B</color>
     <color name="wa_tick_read">#53BDEB</color>
+    <!-- WhatsApp iOS exact tokens (dark). -->
+    <color name="wa_primary">#25D366</color>
+    <color name="wa_primary_pressed">#1DA851</color>
+    <color name="wa_switch_on">#25D366</color>
+    <color name="wa_switch_off">#39393D</color>
+    <color name="wa_segment_track">#1F2C34</color>
+    <color name="wa_segment_selected">#2A3942</color>
+    <color name="wa_grabber">#48484A</color>
 </resources>

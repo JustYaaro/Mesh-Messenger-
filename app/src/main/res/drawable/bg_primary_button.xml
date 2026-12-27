@@ -1,16 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Flat content surface (unified system v4: no glass on content). -->
+<!-- WhatsApp iOS primary: bright-green pill, darker green pressed. -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_enabled="false">
+        <shape>
+            <corners android:radius="999dp" />
+            <solid android:color="@color/ios_fill" />
+        </shape>
+    </item>
     <item android:state_pressed="true">
         <shape>
             <corners android:radius="999dp" />
-            <solid android:color="@color/ios_blue_pressed" />
+            <solid android:color="@color/wa_primary_pressed" />
         </shape>
     </item>
     <item>
         <shape>
             <corners android:radius="999dp" />
-            <solid android:color="@color/ios_blue" />
+            <solid android:color="@color/wa_primary" />
         </shape>
     </item>
 </selector>

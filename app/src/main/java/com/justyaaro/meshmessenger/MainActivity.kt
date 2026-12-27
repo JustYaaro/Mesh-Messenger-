@@ -13,11 +13,11 @@ import android.os.Bundle
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.FrameLayout
 import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageButton
@@ -39,31 +39,34 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * iOS-style home: Messages list (large title, search, blue unread dots)
- * and a Profile tab (Settings-style grouped cards) behind an iOS tab bar.
- * First launch routes to the welcome page and profile setup; existing
- * installs (ID already created) skip straight here.
+ * WhatsApp iOS home: Chats (large title, 36dp search, filter chips,
+ * archived row), Nearby, and You (Profile + Settings merged into one
+ * grouped list) behind a flat tab bar. Flat/grouped backgrounds, no
+ * aurora. First launch routes to the welcome page and profile setup;
+ * existing installs (ID already created) skip straight here.
  */
 class MainActivity : SecureActivity() {
 
-    private lateinit var statusText: TextView
     private lateinit var permissionButton: TextView
     private lateinit var emptyState: View
     private lateinit var emptyContactsText: TextView
     private lateinit var searchInput: EditText
     private lateinit var contactsAdapter: ContactsAdapter
+    private lateinit var contactsList: RecyclerView
     private lateinit var chatsPane: View
-    private lateinit var profilePane: View
     private lateinit var nearbyPane: View
-    private lateinit var settingsPane: View
+    private lateinit var youPane: View
 
     private var allRows: List<ChatRow> = emptyList()
-    private var selectedTab = 0 // 0 chats, 1 profile, 2 nearby, 3 settings
-    private var capsuleLayoutHooked = false
-    private var capsulePositioned = false
+    private var selectedTab = 0 // 0 chats, 1 nearby, 2 you
     private var showArchived = false
-    /** Chat filter chip: all|unread|groups|starred|folder:<name>. */
+    /** Chat filter chip: all|unread|favorites|groups|folder:<name>.
+     *  Favorites = chats with starred messages (existing data). */
     private var selectedFilter = "all"
+    // Favorites count scans starred messages; cache briefly so mesh
+    // packet refreshes on the Chats tab stay cheap.
+    private var favoriteKeysCache: Set<String> = emptySet()
+    private var favoriteKeysAtMs = 0L
     private var pendingExportPassphrase: String? = null
     private var pendingImportText: String? = null
 
@@ -74,16 +77,11 @@ class MainActivity : SecureActivity() {
 
     private val refreshListener: () -> Unit = { refresh() }
 
-    // Phase 4 design state.
-    private var auroraAnimator: Glass.AuroraAnimator? = null
     private var radarView: MeshRadarView? = null
     private var lastRadarUpdateMs = 0L
     private val activityListener: (String, Boolean) -> Unit =
         { senderId, relayed ->
-            auroraAnimator?.setActivity(
-                MeshEngine.neighbourCount(), MeshEngine.packetsLastMinute()
-            )
-            if (selectedTab == 2) {
+            if (selectedTab == 1) {
                 radarView?.pulse(senderId, relayed)
                 val now = System.currentTimeMillis()
                 if (now - lastRadarUpdateMs > 2_000L) {
@@ -116,9 +114,7 @@ class MainActivity : SecureActivity() {
         }
 
         setContentView(R.layout.activity_main)
-        auroraAnimator = Glass.AuroraAnimator(this, Glass.applyAurora(this))
 
-        statusText = findViewById(R.id.statusText)
         permissionButton = findViewById(R.id.permissionButton)
         emptyState = findViewById(R.id.emptyState)
         emptyContactsText = findViewById(R.id.emptyContactsText)
@@ -126,9 +122,8 @@ class MainActivity : SecureActivity() {
         // WhatsApp-clean hint; from:/type:/after: filters still work.
         searchInput.hint = getString(R.string.search_hint)
         chatsPane = findViewById(R.id.chatsPane)
-        profilePane = findViewById(R.id.profilePane)
         nearbyPane = findViewById(R.id.nearbyPane)
-        settingsPane = findViewById(R.id.settingsPane)
+        youPane = findViewById(R.id.youPane)
 
         permissionButton.setOnClickListener { requestNeededPermissions() }
         Glass.pressable(permissionButton)
@@ -138,9 +133,8 @@ class MainActivity : SecureActivity() {
             showComposeMenu()
         }
         findViewById<View>(R.id.tabChats).setOnClickListener { selectTab(0) }
-        findViewById<View>(R.id.tabProfile).setOnClickListener { selectTab(1) }
-        findViewById<View>(R.id.tabNearby).setOnClickListener { selectTab(2) }
-        findViewById<View>(R.id.tabSettings).setOnClickListener { selectTab(3) }
+        findViewById<View>(R.id.tabNearby).setOnClickListener { selectTab(1) }
+        findViewById<View>(R.id.tabYou).setOnClickListener { selectTab(2) }
         findViewById<View>(R.id.archivedToggle).setOnClickListener {
             showArchived = !showArchived
             refresh()
@@ -152,25 +146,9 @@ class MainActivity : SecureActivity() {
             override fun afterTextChanged(s: Editable?) = applyFilter()
         })
 
-        // Filter chips (All/Unread/Groups/Starred/custom folders),
-        // inserted under the search field in Liquid Glass style.
-        val chipsScroll = android.widget.HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            layoutParams = android.widget.LinearLayout.LayoutParams(
-                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
-                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                topMargin = dp(10)
-                marginStart = dp(12)
-                marginEnd = dp(12)
-            }
-        }
-        val chipsRow = android.widget.LinearLayout(this).apply {
-            orientation = android.widget.LinearLayout.HORIZONTAL
-            tag = "filterChipsRow"
-        }
-        chipsScroll.addView(chipsRow)
-        (chatsPane as android.widget.LinearLayout).addView(chipsScroll, 3)
+        // Filter chips (All/Unread/Favorites/Groups/custom folders)
+        // live in the layout under the search field; refreshFilterChips
+        // fills them with counts.
 
         contactsAdapter = ContactsAdapter(
             onClick = { row, view -> openChat(row.chatKey(), view) },
@@ -182,9 +160,9 @@ class MainActivity : SecureActivity() {
                 }
             }
         )
-        val list = findViewById<RecyclerView>(R.id.contactsList)
-        list.layoutManager = LinearLayoutManager(this)
-        list.adapter = contactsAdapter
+        contactsList = findViewById(R.id.contactsList)
+        contactsList.layoutManager = LinearLayoutManager(this)
+        contactsList.adapter = contactsAdapter
 
         bindProfileTab()
         selectTab(0)
@@ -196,10 +174,6 @@ class MainActivity : SecureActivity() {
         if (!::contactsAdapter.isInitialized) return
         MeshEngine.listeners.add(refreshListener)
         MeshEngine.activityListeners.add(activityListener)
-        auroraAnimator?.setActivity(
-            MeshEngine.neighbourCount(), MeshEngine.packetsLastMinute()
-        )
-        auroraAnimator?.start()
         startMeshService()
         refresh()
     }
@@ -207,7 +181,6 @@ class MainActivity : SecureActivity() {
     override fun onPause() {
         MeshEngine.listeners.remove(refreshListener)
         MeshEngine.activityListeners.remove(activityListener)
-        auroraAnimator?.stop()
         super.onPause()
     }
 
@@ -221,7 +194,7 @@ class MainActivity : SecureActivity() {
         // Exactly one pane visible; cancel any running animation and
         // reset transforms so rapid tab tapping can't leave a pane
         // half-faded or offset over the selected one.
-        listOf(chatsPane, profilePane, nearbyPane, settingsPane)
+        listOf(chatsPane, nearbyPane, youPane)
             .forEachIndexed { i, pane ->
                 pane.animate().cancel()
                 pane.alpha = 1f
@@ -229,95 +202,40 @@ class MainActivity : SecureActivity() {
                 pane.translationY = 0f
                 pane.visibility = if (i == tab) View.VISIBLE else View.GONE
             }
-        // Force a full repaint of the aurora backdrop on switch.
-        window.decorView.invalidate()
         // No pane entrance on tab switch: tabs are peers used dozens
-        // of times a session, so the pane swaps instantly and only
-        // the capsule slide shows where you landed.
+        // of times a session, so the pane swaps instantly.
         val blue = ContextCompat.getColor(this, R.color.ios_blue)
         val gray = Color.parseColor("#8696A0")
         val icons = listOf(
-            R.id.tabChatsIcon, R.id.tabProfileIcon,
-            R.id.tabNearbyIcon, R.id.tabSettingsIcon
+            R.id.tabChatsIcon, R.id.tabNearbyIcon, R.id.tabYouIcon
         )
         val labels = listOf(
-            R.id.tabChatsLabel, R.id.tabProfileLabel,
-            R.id.tabNearbyLabel, R.id.tabSettingsLabel
+            R.id.tabChatsLabel, R.id.tabNearbyLabel, R.id.tabYouLabel
         )
-        slideTabCapsule(tab)
         icons.forEachIndexed { i, id ->
             findViewById<ImageView>(id).setColorFilter(if (i == tab) blue else gray)
         }
         labels.forEachIndexed { i, id ->
-            findViewById<TextView>(id).setTextColor(if (i == tab) blue else gray)
+            val label = findViewById<TextView>(id)
+            label.setTextColor(if (i == tab) blue else gray)
+            label.typeface = if (i == tab) {
+                Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            } else {
+                Typeface.DEFAULT
+            }
         }
         when (tab) {
-            1 -> refreshProfileTab()
-            2 -> refreshNearby()
-            3 -> refreshSettings()
-        }
-    }
-
-    /**
-     * Slides the glass capsule behind the selected tab (Liquid Glass).
-     * Geometry comes from the actual laid-out tab bounds: the capsule is
-     * inset 6dp top/bottom inside the bar and 2dp inside the tab segment,
-     * so icon+label (centered in the full-height tab) sit centered in it.
-     */
-    private fun slideTabCapsule(tab: Int) {
-        val bar = findViewById<View>(R.id.tabBar)
-        if (!capsuleLayoutHooked) {
-            capsuleLayoutHooked = true
-            // Rotation / resize / font-scale change: snap, don't animate.
-            bar.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, orr, ob ->
-                if (r - l != orr - ol || b - t != ob - ot) {
-                    positionTabCapsule(selectedTab, animate = false)
-                }
+            0 -> refreshFilterChips(forceFavorites = true)
+            1 -> refreshNearby()
+            2 -> {
+                refreshProfileTab()
+                refreshSettings()
             }
-        }
-        positionTabCapsule(tab, animate = true)
-    }
-
-    private fun positionTabCapsule(tab: Int, animate: Boolean) {
-        val bar = findViewById<View>(R.id.tabBar)
-        val capsule = findViewById<View>(R.id.tabCapsule)
-        val tabView = findViewById<View>(
-            listOf(R.id.tabChats, R.id.tabProfile, R.id.tabNearby, R.id.tabSettings)[tab]
-        )
-        bar.post {
-            if (bar.width == 0 || bar.height == 0 || tabView.width == 0) return@post
-            val insetV = dp(6)
-            val insetH = dp(2)
-            val params = capsule.layoutParams as FrameLayout.LayoutParams
-            params.width = tabView.width - insetH * 2
-            params.height = bar.height - insetV * 2
-            params.gravity = Gravity.TOP or Gravity.START
-            params.topMargin = insetV
-            params.leftMargin = 0
-            params.marginStart = 0
-            capsule.layoutParams = params
-            // Tab bounds are relative to the inner row; add its offset.
-            val row = tabView.parent as View
-            val target = (row.left + tabView.left + insetH).toFloat()
-            if (!animate || !capsulePositioned) {
-                capsule.animate().cancel()
-                capsule.translationX = target
-            } else {
-                capsule.animate().cancel()
-                capsule.animate().translationX(target)
-                    .setStartDelay(0).setDuration(240)
-                    .setInterpolator(Glass.spring).start()
-            }
-            capsulePositioned = true
         }
     }
 
     private fun refresh() {
-        auroraAnimator?.setActivity(
-            MeshEngine.neighbourCount(), MeshEngine.packetsLastMinute()
-        )
         Store.purgeExpired(this)
-        statusText.text = MeshEngine.statusText
         permissionButton.visibility =
             if (MeshEngine.hasBlePermissions(this)) View.GONE else View.VISIBLE
 
@@ -355,28 +273,53 @@ class MainActivity : SecureActivity() {
                 .thenBy { it.title().lowercase() }
         )
         val archivedCount = allRows.count { it.archived() }
-        val toggle = findViewById<TextView>(R.id.archivedToggle)
+        val toggle = findViewById<View>(R.id.archivedToggle)
         toggle.visibility = if (archivedCount > 0) View.VISIBLE else View.GONE
-        toggle.text = if (showArchived) getString(R.string.hide_archived_count, archivedCount)
-        else getString(R.string.archived_count, archivedCount)
-        refreshFilterChips()
+        findViewById<TextView>(R.id.archivedLabel).text =
+            if (showArchived) getString(R.string.hide_archived_count, archivedCount)
+                .substringBefore(" (")
+            else getString(R.string.archived_count, archivedCount)
+                .substringBefore(" (")
+        findViewById<TextView>(R.id.archivedCount).text =
+            archivedCount.toString()
+        // WhatsApp tab badge: total unread outside Archived.
+        val totalUnread = allRows.filter { !it.archived() }.sumOf { it.unread }
+        val badge = findViewById<TextView>(R.id.tabChatsBadge)
+        badge.visibility = if (totalUnread > 0) View.VISIBLE else View.GONE
+        badge.text = if (totalUnread > 99) "99+" else totalUnread.toString()
+        if (selectedTab == 0) refreshFilterChips()
         applyFilter()
         when (selectedTab) {
-            1 -> refreshProfileTab()
-            2 -> refreshNearby()
+            1 -> refreshNearby()
+            2 -> refreshProfileTab()
         }
     }
 
-    private fun refreshFilterChips() {
-        val row = (chatsPane as android.widget.LinearLayout)
-            .findViewWithTag<android.widget.LinearLayout>("filterChipsRow")
-            ?: return
+    private fun refreshFilterChips(forceFavorites: Boolean = false) {
+        val row = findViewById<android.widget.LinearLayout>(R.id.filterChipsRow)
         row.removeAllViews()
+        // Counts mirror the list being shown (archived view included).
+        val base = allRows.filter { it.archived() == showArchived }
+        val now = System.currentTimeMillis()
+        if (forceFavorites || now - favoriteKeysAtMs > 3_000L) {
+            favoriteKeysCache = Store.starredMessages(this)
+                .map { it.first }.toSet()
+            favoriteKeysAtMs = now
+        }
+        val favoriteKeys = favoriteKeysCache
+        fun countFor(key: String): Int = when {
+            key == "unread" -> base.count { it.unread > 0 }
+            key == "favorites" -> base.count { it.chatKey() in favoriteKeys }
+            key == "groups" -> base.count { it.group != null }
+            key.startsWith("folder:") ->
+                base.count { it.folder() == key.removePrefix("folder:") }
+            else -> 0
+        }
         val chips = mutableListOf(
             "all" to getString(R.string.filter_all),
             "unread" to getString(R.string.filter_unread),
-            "groups" to getString(R.string.filter_groups),
-            "starred" to getString(R.string.filter_starred)
+            "favorites" to "Favorites",
+            "groups" to getString(R.string.filter_groups)
         )
         for (folder in Store.folderNames(this)) {
             chips += "folder:$folder" to folder
@@ -386,21 +329,29 @@ class MainActivity : SecureActivity() {
         }
         for ((key, label) in chips) {
             val selected = key == selectedFilter
+            val count = countFor(key)
             val chip = TextView(this).apply {
-                text = label
+                text = if (count > 0) "$label $count" else label
                 textSize = 14f
+                typeface = if (selected) {
+                    Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                } else {
+                    Typeface.DEFAULT
+                }
                 setTextColor(
-                    if (selected) ContextCompat.getColor(this@MainActivity, R.color.ios_label)
-                    else ContextCompat.getColor(
-                        this@MainActivity, R.color.ios_label
+                    ContextCompat.getColor(
+                        this@MainActivity,
+                        if (selected) R.color.ios_label
+                        else R.color.ios_secondary_label
                     )
                 )
                 setBackgroundResource(
                     if (selected) R.drawable.bg_filter_selected
                     else R.drawable.bg_glass_chip
                 )
-                elevation = dp(0).toFloat()
-                setPadding(dp(14), dp(7), dp(14), dp(7))
+                gravity = Gravity.CENTER
+                minHeight = dp(32)
+                setPadding(dp(14), dp(6), dp(14), dp(6))
                 isClickable = true
                 isFocusable = true
                 layoutParams = android.widget.LinearLayout.LayoutParams(
@@ -441,10 +392,10 @@ class MainActivity : SecureActivity() {
         visible = when {
             selectedFilter == "unread" -> visible.filter { it.unread > 0 }
             selectedFilter == "groups" -> visible.filter { it.group != null }
-            selectedFilter == "starred" -> {
-                val starredKeys = Store.starredMessages(this)
+            selectedFilter == "favorites" -> {
+                val favoriteKeys = Store.starredMessages(this)
                     .map { it.first }.toSet()
-                visible.filter { it.chatKey() in starredKeys }
+                visible.filter { it.chatKey() in favoriteKeys }
             }
             selectedFilter.startsWith("folder:") -> {
                 val folder = selectedFilter.removePrefix("folder:")
@@ -480,13 +431,18 @@ class MainActivity : SecureActivity() {
         when {
             allRows.isEmpty() -> {
                 emptyState.visibility = View.VISIBLE
+                contactsList.visibility = View.GONE
                 emptyContactsText.text = getString(R.string.no_contacts)
             }
             rows.isEmpty() -> {
                 emptyState.visibility = View.VISIBLE
+                contactsList.visibility = View.GONE
                 emptyContactsText.text = getString(R.string.no_results)
             }
-            else -> emptyState.visibility = View.GONE
+            else -> {
+                emptyState.visibility = View.GONE
+                contactsList.visibility = View.VISIBLE
+            }
         }
     }
 
@@ -996,10 +952,14 @@ class MainActivity : SecureActivity() {
         container.addView(secondaryText(
             getString(R.string.nearby_desc)
         ))
-        container.addView(actionRow(getString(R.string.sos_title), danger = true) {
-            showSosDialog()
-        })
-        container.addView(secondaryText(
+        addGroupedSection(
+            container, null,
+            listOf(actionRow(getString(R.string.sos_title), danger = true) {
+                showSosDialog()
+            })
+        )
+        val statusRows = mutableListOf<View>()
+        statusRows += infoCard(
             getString(
                 R.string.mesh_stats,
                 MeshEngine.neighbourCount(),
@@ -1009,9 +969,9 @@ class MainActivity : SecureActivity() {
                     else R.string.wifi_radio_off
                 )
             )
-        ))
+        )
         val directConnected = MeshEngine.wifiDirectConnectedId()
-        container.addView(secondaryText(
+        statusRows += infoCard(
             when {
                 directConnected != null -> getString(
                     R.string.wifi_direct_connected,
@@ -1023,7 +983,7 @@ class MainActivity : SecureActivity() {
                 )
                 else -> getString(R.string.wifi_direct_off)
             }
-        ))
+        )
         // Phase 5 version gossip: a contact on a newer app version
         // is the offline update channel — ask them to share the APK.
         val myVersion = MeshEngine.myAppVersion(this)
@@ -1038,26 +998,31 @@ class MainActivity : SecureActivity() {
             }
         }
         if (newerPeer != null) {
-            container.addView(infoCard(
+            statusRows += infoCard(
                 getString(
                     R.string.newer_version_nearby,
                     newerPeer.displayName(),
                     newerPeer.appVersion,
                     myVersion
                 )
-            ))
+            )
         }
+        addGroupedSection(
+            container, getString(R.string.status_label), statusRows
+        )
         // Phase 4 mesh radar: signal-strength rings, packet pulses,
         // relay hop dots. The list below stays the accessible path.
-        container.addView(sectionLabel(getString(R.string.radar_title)))
+        container.addView(sectionLabel(
+            getString(R.string.radar_title).uppercase(Locale.getDefault())
+        ))
         val radar = radarView ?: MeshRadarView(this).also { radarView = it }
         (radar.parent as? android.view.ViewGroup)?.removeView(radar)
         radar.youLabel = getString(R.string.radar_you)
         radar.layoutParams = android.widget.LinearLayout.LayoutParams(
             android.widget.LinearLayout.LayoutParams.MATCH_PARENT, dp(320)
-        ).apply { bottomMargin = dp(6) }
+        )
         radar.setBackgroundResource(R.drawable.bg_group_card)
-        radar.elevation = dp(1).toFloat()
+        radar.elevation = 0f
         radar.onNodeTap = { id ->
             val contact = Store.contact(this, id)
             val name = contact?.displayName() ?: Identity.format(id)
@@ -1065,33 +1030,33 @@ class MainActivity : SecureActivity() {
         }
         container.addView(radar)
         updateRadarNodes()
-        container.addView(secondaryText(getString(R.string.radar_desc)))
+        container.addView(footerText(getString(R.string.radar_desc)))
         val heard = Store.heard(this)
             .filterKeys { it != Identity.myId(this) }
             .entries.sortedByDescending { it.value }
         if (heard.isEmpty()) {
-            container.addView(secondaryText(
-                getString(R.string.nearby_empty)
-            ))
+            addGroupedSection(
+                container, null,
+                listOf(infoCard(getString(R.string.nearby_empty)))
+            )
             return
         }
+        val peopleRows = mutableListOf<View>()
         for ((id, lastSeen) in heard) {
             val contact = Store.contact(this, id)
             val name = contact?.displayName() ?: Identity.format(id)
             val row = android.widget.LinearLayout(this).apply {
                 orientation = android.widget.LinearLayout.HORIZONTAL
                 gravity = android.view.Gravity.CENTER_VERTICAL
-                setPadding(dp(14), dp(11), dp(16), dp(11))
+                setPadding(dp(16), dp(10), dp(12), dp(10))
                 isClickable = true
                 isFocusable = true
-                setBackgroundResource(R.drawable.bg_glass_row)
-                elevation = dp(1).toFloat()
                 layoutParams = android.widget.LinearLayout.LayoutParams(
                     android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
                     android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = dp(10) }
+                )
             }
-            Glass.pressable(row, 0.98f)
+            selectableRowBackground(row)
             val avatar = TextView(this).apply {
                 layoutParams = android.widget.LinearLayout.LayoutParams(dp(52), dp(52))
                 gravity = android.view.Gravity.CENTER
@@ -1109,7 +1074,7 @@ class MainActivity : SecureActivity() {
             texts.addView(TextView(this).apply {
                 text = name
                 textSize = 17f
-                setTypeface(null, Typeface.BOLD)
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                 setTextColor(ContextCompat.getColor(this@MainActivity, R.color.ios_label))
             })
             texts.addView(TextView(this).apply {
@@ -1124,12 +1089,18 @@ class MainActivity : SecureActivity() {
                         )
                     }
                 }
-                textSize = 14f
+                textSize = 15f
                 setTextColor(
                     ContextCompat.getColor(this@MainActivity, R.color.ios_secondary_label)
                 )
             })
             row.addView(texts)
+            row.addView(ImageView(this).apply {
+                layoutParams = android.widget.LinearLayout.LayoutParams(dp(14), dp(14))
+                    .apply { marginStart = dp(8) }
+                setImageResource(R.drawable.ic_chevron_right)
+                contentDescription = null
+            })
             row.setOnClickListener {
                 if (contact != null) {
                     openChat(id, row)
@@ -1151,8 +1122,11 @@ class MainActivity : SecureActivity() {
                         .show()
                 }
             }
-            container.addView(row)
+            peopleRows += row
         }
+        addGroupedSection(
+            container, null, peopleRows, separatorInsetDp = 80
+        )
     }
 
     /**
@@ -1236,90 +1210,88 @@ class MainActivity : SecureActivity() {
         }
     }
 
-    // ---- Settings tab ----
+    // ---- You tab (settings part, under the profile) ----
 
     private fun refreshSettings() {
         val container = findViewById<android.widget.LinearLayout>(R.id.settingsContainer)
         container.removeAllViews()
-        container.addView(largeTitle(getString(R.string.settings_title)))
+        // No second title: the You large title + profile header sit
+        // above this in the layout; sections follow as grouped cards.
 
-        container.addView(sectionLabel(getString(R.string.section_messages)))
-        container.addView(switchRow(
-            getString(R.string.notifications), Settings.notifications(this)
-        ) { Settings.setNotifications(this, it) })
-        container.addView(switchRow(
-            getString(R.string.read_receipts), Settings.readReceipts(this)
-        ) { Settings.setReadReceipts(this, it) })
-        container.addView(switchRow(
-            getString(R.string.typing_indicator), Settings.typingIndicator(this)
-        ) { Settings.setTypingIndicator(this, it) })
+        run {
+            val rows = mutableListOf<View>()
+            rows += (switchRow(
+                getString(R.string.notifications), Settings.notifications(this)
+            ) { Settings.setNotifications(this, it) })
+            rows += (switchRow(
+                getString(R.string.read_receipts), Settings.readReceipts(this)
+            ) { Settings.setReadReceipts(this, it) })
+            rows += (switchRow(
+                getString(R.string.typing_indicator), Settings.typingIndicator(this)
+            ) { Settings.setTypingIndicator(this, it) })
+            addGroupedSection(container, getString(R.string.section_messages), rows)
+        }
 
-        container.addView(sectionLabel(getString(R.string.section_speed)))
-        container.addView(switchRow(
-            getString(R.string.fast_mode), Settings.fastMode(this)
-        ) {
-            Settings.setFastMode(this, it)
-            MeshEngine.applySpeedMode()
-        })
-        container.addView(secondaryText(
-            getString(R.string.fast_mode_desc)
-        ))
-        container.addView(switchRow(
-            getString(R.string.wifi_aware), Settings.wifiAware(this)
-        ) {
-            Settings.setWifiAware(this, it)
-            MeshEngine.applyWifiAwareSetting()
-            if (it) requestNeededPermissions()
-        })
-        container.addView(secondaryText(
-            getString(R.string.wifi_aware_desc)
-        ))
-        container.addView(switchRow(
-            getString(R.string.wifi_direct), Settings.wifiDirect(this)
-        ) {
-            Settings.setWifiDirect(this, it)
-            MeshEngine.applyWifiDirectSetting()
-            if (it) requestNeededPermissions()
-        })
-        container.addView(secondaryText(
-            getString(R.string.wifi_direct_desc)
-        ))
+        run {
+            val rows = mutableListOf<View>()
+            rows += (switchRow(
+                getString(R.string.fast_mode), Settings.fastMode(this),
+                subtitle = getString(R.string.fast_mode_desc)
+            ) {
+                Settings.setFastMode(this, it)
+                MeshEngine.applySpeedMode()
+            })
+            rows += (switchRow(
+                getString(R.string.wifi_aware), Settings.wifiAware(this),
+                subtitle = getString(R.string.wifi_aware_desc)
+            ) {
+                Settings.setWifiAware(this, it)
+                MeshEngine.applyWifiAwareSetting()
+                if (it) requestNeededPermissions()
+            })
+            rows += (switchRow(
+                getString(R.string.wifi_direct), Settings.wifiDirect(this),
+                subtitle = getString(R.string.wifi_direct_desc)
+            ) {
+                Settings.setWifiDirect(this, it)
+                MeshEngine.applyWifiDirectSetting()
+                if (it) requestNeededPermissions()
+            })
 
-        // ---- Phase 5 battery + radio diagnostics ----
-        container.addView(sectionLabel(getString(R.string.section_battery)))
-        container.addView(switchRow(
-            getString(R.string.adaptive_battery),
-            Settings.adaptiveBattery(this)
-        ) {
-            Settings.setAdaptiveBattery(this, it)
-            MeshEngine.applySpeedMode()
-            window.decorView.post { refreshSettings() }
-        })
-        container.addView(secondaryText(
-            getString(R.string.adaptive_battery_desc)
-        ))
-        container.addView(switchRow(
-            getString(R.string.battery_saver),
-            Settings.batterySaver(this)
-        ) {
-            Settings.setBatterySaver(this, it)
-            MeshEngine.applySpeedMode()
-            window.decorView.post { refreshSettings() }
-        })
-        container.addView(secondaryText(
-            getString(R.string.battery_saver_desc)
-        ))
-        val radio = MeshEngine.radioInfo()
-        val modeLabel = getString(
-            when (radio.dutyMode) {
-                DutyMode.FAST -> R.string.power_mode_fast
-                DutyMode.BALANCED -> R.string.power_mode_balanced
-                DutyMode.SAVER -> R.string.power_mode_saver
-                DutyMode.DEEP_SAVER -> R.string.power_mode_deep
-            }
-        )
-        container.addView(secondaryText(
-            if (radio.batteryLevel >= 0) {
+            // ---- Phase 5 battery + radio diagnostics ----
+            addGroupedSection(container, getString(R.string.section_speed), rows)
+        }
+
+        run {
+            val rows = mutableListOf<View>()
+            rows += (switchRow(
+                getString(R.string.adaptive_battery),
+                Settings.adaptiveBattery(this),
+                subtitle = getString(R.string.adaptive_battery_desc)
+            ) {
+                Settings.setAdaptiveBattery(this, it)
+                MeshEngine.applySpeedMode()
+                window.decorView.post { refreshSettings() }
+            })
+            rows += (switchRow(
+                getString(R.string.battery_saver),
+                Settings.batterySaver(this),
+                subtitle = getString(R.string.battery_saver_desc)
+            ) {
+                Settings.setBatterySaver(this, it)
+                MeshEngine.applySpeedMode()
+                window.decorView.post { refreshSettings() }
+            })
+            val radio = MeshEngine.radioInfo()
+            val modeLabel = getString(
+                when (radio.dutyMode) {
+                    DutyMode.FAST -> R.string.power_mode_fast
+                    DutyMode.BALANCED -> R.string.power_mode_balanced
+                    DutyMode.SAVER -> R.string.power_mode_saver
+                    DutyMode.DEEP_SAVER -> R.string.power_mode_deep
+                }
+            )
+            val powerFooter = if (radio.batteryLevel >= 0) {
                 getString(
                     R.string.power_status, modeLabel, radio.batteryLevel,
                     if (radio.charging) {
@@ -1327,299 +1299,310 @@ class MainActivity : SecureActivity() {
                     } else ""
                 )
             } else modeLabel
-        ))
-        container.addView(sectionLabel(getString(R.string.section_radio)))
-        val yes = getString(R.string.radio_yes)
-        val no = getString(R.string.radio_no)
-        val cap = when {
-            radio.learnedCap > 0 -> radio.learnedCap
-            radio.quirkCap > 0 -> radio.quirkCap
-            else -> 0
-        }
-        container.addView(infoCard(
-            getString(
-                R.string.radio_diagnostics,
-                android.os.Build.MANUFACTURER ?: "?",
-                android.os.Build.MODEL ?: "?",
-                android.os.Build.VERSION.SDK_INT,
-                if (radio.extendedSupported) yes else no,
-                radio.maxAdvDataLength,
-                radio.fragmentPayload,
-                if (cap > 0) getString(R.string.radio_cap_suffix, cap)
-                else "",
-                if (radio.multipleAdvertisement) yes else no,
-                if (radio.offloadedFiltering) yes else no,
-                if (radio.offloadedBatching) yes else no,
-                if (radio.le2mPhy) yes else no,
-                if (radio.leCodedPhy) yes else no
-            )
-        ))
-        container.addView(actionRow(getString(R.string.radio_reset_tuning)) {
-            MeshEngine.resetRadioTuning()
-            Toast.makeText(
-                this, R.string.radio_tuning_reset, Toast.LENGTH_LONG
-            ).show()
-            refreshSettings()
-        })
-
-        container.addView(sectionLabel(getString(R.string.section_security)))
-        container.addView(switchRow(
-            getString(R.string.app_lock), AppLock.isEnabled(this)
-        ) { enabled ->
-            if (enabled) {
-                promptSetPin { refreshSettings() }
-            } else {
-                promptVerifyPin(getString(R.string.app_lock_enter_pin)) { ok ->
-                    if (ok) {
-                        AppLock.disable(this)
-                        Toast.makeText(
-                            this, R.string.app_lock_disabled, Toast.LENGTH_SHORT
-                        ).show()
-                    }
-                    refreshSettings()
-                }
+            addGroupedSection(container, getString(R.string.section_battery), rows, footer = powerFooter)
+            rows.clear()
+            val yes = getString(R.string.radio_yes)
+            val no = getString(R.string.radio_no)
+            val cap = when {
+                radio.learnedCap > 0 -> radio.learnedCap
+                radio.quirkCap > 0 -> radio.quirkCap
+                else -> 0
             }
-        })
-        container.addView(secondaryText(getString(R.string.app_lock_desc)))
-        if (AppLock.isEnabled(this)) {
-            container.addView(actionRow(getString(R.string.app_lock_change_pin)) {
-                promptVerifyPin(getString(R.string.app_lock_enter_pin)) { ok ->
-                    if (ok) promptSetPin { refreshSettings() }
-                    else refreshSettings()
+            rows += (infoCard(
+                getString(
+                    R.string.radio_diagnostics,
+                    android.os.Build.MANUFACTURER ?: "?",
+                    android.os.Build.MODEL ?: "?",
+                    android.os.Build.VERSION.SDK_INT,
+                    if (radio.extendedSupported) yes else no,
+                    radio.maxAdvDataLength,
+                    radio.fragmentPayload,
+                    if (cap > 0) getString(R.string.radio_cap_suffix, cap)
+                    else "",
+                    if (radio.multipleAdvertisement) yes else no,
+                    if (radio.offloadedFiltering) yes else no,
+                    if (radio.offloadedBatching) yes else no,
+                    if (radio.le2mPhy) yes else no,
+                    if (radio.leCodedPhy) yes else no
+                )
+            ))
+            rows += (actionRow(getString(R.string.radio_reset_tuning)) {
+                MeshEngine.resetRadioTuning()
+                Toast.makeText(
+                    this, R.string.radio_tuning_reset, Toast.LENGTH_LONG
+                ).show()
+                refreshSettings()
+            })
+            addGroupedSection(container, getString(R.string.section_radio), rows)
+        }
+
+        run {
+            val rows = mutableListOf<View>()
+            rows += (switchRow(
+                getString(R.string.app_lock), AppLock.isEnabled(this),
+                subtitle = getString(R.string.app_lock_desc)
+            ) { enabled ->
+                if (enabled) {
+                    promptSetPin { refreshSettings() }
+                } else {
+                    promptVerifyPin(getString(R.string.app_lock_enter_pin)) { ok ->
+                        if (ok) {
+                            AppLock.disable(this)
+                            Toast.makeText(
+                                this, R.string.app_lock_disabled, Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                        refreshSettings()
+                    }
                 }
             })
-            container.addView(actionRow(
-                getString(
-                    R.string.lock_timeout_row,
-                    SecurityUi.lockTimeoutLabel(this, AppLock.timeoutSeconds(this))
-                )
+            if (AppLock.isEnabled(this)) {
+                rows += (actionRow(getString(R.string.app_lock_change_pin)) {
+                    promptVerifyPin(getString(R.string.app_lock_enter_pin)) { ok ->
+                        if (ok) promptSetPin { refreshSettings() }
+                        else refreshSettings()
+                    }
+                })
+                rows += (actionRow(
+                    getString(R.string.lock_timeout),
+                    value = SecurityUi.lockTimeoutLabel(
+                        this, AppLock.timeoutSeconds(this)
+                    )
+                ) {
+                    val options = AppLock.TIMEOUT_OPTIONS
+                    val labels = options.map {
+                        SecurityUi.lockTimeoutLabel(this, it)
+                    }.toTypedArray()
+                    AlertDialog.Builder(this)
+                        .setTitle(R.string.lock_timeout)
+                        .setItems(labels) { _, which ->
+                            AppLock.setTimeoutSeconds(this, options[which])
+                            refreshSettings()
+                        }
+                        .setNegativeButton(R.string.cancel, null)
+                        .show()
+                })
+            }
+            rows += (switchRow(
+                getString(R.string.screenshot_protection),
+                Settings.screenshotProtection(this),
+                subtitle = getString(R.string.screenshot_protection_desc)
             ) {
-                val options = AppLock.TIMEOUT_OPTIONS
-                val labels = options.map {
-                    SecurityUi.lockTimeoutLabel(this, it)
-                }.toTypedArray()
+                Settings.setScreenshotProtection(this, it)
+                applyScreenshotProtection()
+            })
+            rows += (actionRow(
+                getString(R.string.rotate_keys),
+                subtitle = getString(R.string.security_info_desc)
+            ) {
+                Crypto.rotateEphemeralIfNeeded(this, force = true)
+                MeshEngine.broadcastProfileToContacts()
+                Toast.makeText(this, R.string.keys_rotated, Toast.LENGTH_LONG).show()
+            })
+            addGroupedSection(container, getString(R.string.section_security), rows)
+        }
+
+        run {
+            val rows = mutableListOf<View>()
+            val languageCodes = Settings.LANGUAGES
+            val languageNames = listOf(
+                getString(R.string.language_english),
+                getString(R.string.language_myanmar),
+                getString(R.string.language_urdu),
+                getString(R.string.language_hindi),
+                getString(R.string.language_bengali),
+                getString(R.string.language_arabic)
+            )
+            val currentLanguage = languageCodes
+                .indexOf(Settings.language(this)).coerceAtLeast(0)
+            rows += (actionRow(
+                getString(R.string.language),
+                value = languageNames[currentLanguage]
+            ) {
                 AlertDialog.Builder(this)
-                    .setTitle(R.string.lock_timeout)
-                    .setItems(labels) { _, which ->
-                        AppLock.setTimeoutSeconds(this, options[which])
+                    .setTitle(R.string.language)
+                    .setItems(languageNames.toTypedArray()) { _, which ->
+                        Settings.setLanguage(this, languageCodes[which])
+                        recreate()
+                    }
+                    .show()
+            })
+            addGroupedSection(container, null, rows)
+        }
+
+        run {
+            val rows = mutableListOf<View>()
+            val appearanceNames = listOf(getString(R.string.appearance_system), getString(R.string.appearance_light), getString(R.string.appearance_dark))
+            rows += (actionRow(
+                getString(R.string.appearance),
+                value = appearanceNames[Settings.appearance(this)]
+            ) {
+                AlertDialog.Builder(this)
+                    .setTitle(R.string.appearance)
+                    .setItems(appearanceNames.toTypedArray()) { _, which ->
+                        Settings.setAppearance(this, which)
+                        recreate()
+                    }
+                    .show()
+            })
+
+            // ---- Phase 4 design ----
+            addGroupedSection(container, null, rows)
+        }
+
+        run {
+            val rows = mutableListOf<View>()
+            rows += (switchRow(
+                getString(R.string.haptics), Settings.haptics(this),
+                subtitle = getString(R.string.haptics_desc)
+            ) { enabled ->
+                Settings.setHaptics(this, enabled)
+                if (enabled) {
+                    Haptics.perform(
+                        findViewById(R.id.tabBar), Haptics.Kind.REACTION
+                    )
+                }
+            })
+            val bubbleStyleNames = listOf(
+                getString(R.string.bubble_style_glass),
+                getString(R.string.bubble_style_gradient),
+                getString(R.string.bubble_style_solid)
+            )
+            rows += (actionRow(
+                getString(R.string.bubble_style),
+                value = bubbleStyleNames[Settings.bubbleStyle(this).ordinal]
+            ) {
+                val dialog = AlertDialog.Builder(this)
+                    .setTitle(R.string.bubble_style)
+                    .setItems(bubbleStyleNames.toTypedArray()) { _, which ->
+                        Settings.setBubbleStyle(
+                            this, BubbleStyle.values()[which]
+                        )
                         refreshSettings()
                     }
                     .setNegativeButton(R.string.cancel, null)
                     .show()
+                Glass.blurBehind(dialog)
             })
-        }
-        container.addView(switchRow(
-            getString(R.string.screenshot_protection),
-            Settings.screenshotProtection(this)
-        ) {
-            Settings.setScreenshotProtection(this, it)
-            applyScreenshotProtection()
-        })
-        container.addView(secondaryText(
-            getString(R.string.screenshot_protection_desc)
-        ))
-        container.addView(actionRow(getString(R.string.rotate_keys)) {
-            Crypto.rotateEphemeralIfNeeded(this, force = true)
-            MeshEngine.broadcastProfileToContacts()
-            Toast.makeText(this, R.string.keys_rotated, Toast.LENGTH_LONG).show()
-        })
-        container.addView(secondaryText(getString(R.string.security_info_desc)))
-
-        container.addView(sectionLabel(getString(R.string.language)))
-        val languageCodes = Settings.LANGUAGES
-        val languageNames = listOf(
-            getString(R.string.language_english),
-            getString(R.string.language_myanmar),
-            getString(R.string.language_urdu),
-            getString(R.string.language_hindi),
-            getString(R.string.language_bengali),
-            getString(R.string.language_arabic)
-        )
-        val currentLanguage = languageCodes
-            .indexOf(Settings.language(this)).coerceAtLeast(0)
-        container.addView(actionRow(
-            getString(R.string.language_row, languageNames[currentLanguage])
-        ) {
-            AlertDialog.Builder(this)
-                .setTitle(R.string.language)
-                .setItems(languageNames.toTypedArray()) { _, which ->
-                    Settings.setLanguage(this, languageCodes[which])
-                    recreate()
-                }
-                .show()
-        })
-
-        container.addView(sectionLabel(getString(R.string.section_appearance)))
-        val appearanceNames = listOf(getString(R.string.appearance_system), getString(R.string.appearance_light), getString(R.string.appearance_dark))
-        container.addView(actionRow(
-            getString(R.string.appearance_row, appearanceNames[Settings.appearance(this)])
-        ) {
-            AlertDialog.Builder(this)
-                .setTitle(R.string.appearance)
-                .setItems(appearanceNames.toTypedArray()) { _, which ->
-                    Settings.setAppearance(this, which)
-                    recreate()
-                }
-                .show()
-        })
-
-        // ---- Phase 4 design ----
-        container.addView(sectionLabel(getString(R.string.section_design)))
-        container.addView(switchRow(
-            getString(R.string.haptics), Settings.haptics(this)
-        ) { enabled ->
-            Settings.setHaptics(this, enabled)
-            if (enabled) {
-                Haptics.perform(
-                    findViewById(R.id.tabBar), Haptics.Kind.REACTION
-                )
-            }
-        })
-        container.addView(secondaryText(getString(R.string.haptics_desc)))
-        container.addView(switchRow(
-            getString(R.string.animated_aurora),
-            Settings.animatedAurora(this)
-        ) { enabled ->
-            Settings.setAnimatedAurora(this, enabled)
-            auroraAnimator?.stop()
-            if (enabled) auroraAnimator?.start()
-        })
-        container.addView(secondaryText(
-            getString(R.string.animated_aurora_desc)
-        ))
-        val bubbleStyleNames = listOf(
-            getString(R.string.bubble_style_glass),
-            getString(R.string.bubble_style_gradient),
-            getString(R.string.bubble_style_solid)
-        )
-        container.addView(actionRow(
-            getString(
-                R.string.bubble_style_row,
-                bubbleStyleNames[Settings.bubbleStyle(this).ordinal]
+            val iconNames = listOf(
+                getString(R.string.app_icon_blue),
+                getString(R.string.app_icon_green),
+                getString(R.string.app_icon_purple),
+                getString(R.string.app_icon_dark)
             )
-        ) {
-            val dialog = AlertDialog.Builder(this)
-                .setTitle(R.string.bubble_style)
-                .setItems(bubbleStyleNames.toTypedArray()) { _, which ->
-                    Settings.setBubbleStyle(
-                        this, BubbleStyle.values()[which]
-                    )
-                    refreshSettings()
-                }
-                .setNegativeButton(R.string.cancel, null)
-                .show()
-            Glass.blurBehind(dialog)
-        })
-        val iconNames = listOf(
-            getString(R.string.app_icon_blue),
-            getString(R.string.app_icon_green),
-            getString(R.string.app_icon_purple),
-            getString(R.string.app_icon_dark)
-        )
-        container.addView(actionRow(
-            getString(
-                R.string.app_icon_row,
-                iconNames[Settings.iconVariant(this).ordinal]
-            )
-        ) {
-            val dialog = AlertDialog.Builder(this)
-                .setTitle(R.string.app_icon)
-                .setItems(iconNames.toTypedArray()) { _, which ->
-                    AppIcons.apply(this, IconVariant.values()[which])
-                    Toast.makeText(
-                        this, R.string.app_icon_changed, Toast.LENGTH_LONG
-                    ).show()
-                    refreshSettings()
-                }
-                .setNegativeButton(R.string.cancel, null)
-                .show()
-            Glass.blurBehind(dialog)
-        })
-        container.addView(actionRow(getString(R.string.how_it_works)) {
-            startActivity(
-                Intent(this, WelcomeActivity::class.java)
-                    .putExtra(WelcomeActivity.EXTRA_REOPEN, true)
-            )
-        })
-        container.addView(actionRow(getString(R.string.invite_share_apk)) {
-            InviteShare.shareApk(this)
-        })
-        container.addView(secondaryText(getString(R.string.invite_desc)))
-
-        container.addView(sectionLabel(getString(R.string.section_about)))
-        val version = try {
-            packageManager.getPackageInfo(packageName, 0).versionName
-        } catch (e: Exception) {
-            "?"
-        }
-        container.addView(infoCard(getString(R.string.about_app, version)))
-
-        container.addView(sectionLabel(getString(R.string.section_backup)))
-        container.addView(actionRow(getString(R.string.backup_export)) {
-            promptBackupPassphrase(confirm = true) { passphrase ->
-                pendingExportPassphrase = passphrase
-                val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                    type = "text/plain"
-                    putExtra(Intent.EXTRA_TITLE, "mesh-messenger-backup.txt")
-                }
-                try {
-                    @Suppress("DEPRECATION")
-                    startActivityForResult(intent, REQUEST_BACKUP_EXPORT)
-                } catch (e: Exception) {
-                    Toast.makeText(
-                        this, R.string.backup_export_failed,
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
-            }
-        })
-        container.addView(actionRow(getString(R.string.backup_import)) {
-            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                addCategory(Intent.CATEGORY_OPENABLE)
-                type = "*/*"
-            }
-            try {
-                @Suppress("DEPRECATION")
-                startActivityForResult(intent, REQUEST_BACKUP_IMPORT)
-            } catch (e: Exception) {
-                Toast.makeText(
-                    this, R.string.backup_import_failed, Toast.LENGTH_LONG
-                ).show()
-            }
-        })
-        container.addView(secondaryText(getString(R.string.backup_desc)))
-
-        container.addView(sectionLabel(getString(R.string.section_danger)))
-        container.addView(actionRow(getString(R.string.clear_all_chats), danger = true) {
-            confirmAction(getString(R.string.clear_all_q)) {
-                Store.clearAllChats(this)
-                refresh()
-                Toast.makeText(this, R.string.all_chats_cleared, Toast.LENGTH_SHORT).show()
-            }
-        })
-        container.addView(actionRow(getString(R.string.panic_wipe), danger = true) {
-            // Double confirmation: this destroys the Mesh ID itself.
-            confirmAction(getString(R.string.panic_wipe_q)) {
-                AlertDialog.Builder(this)
-                    .setTitle(R.string.panic_wipe)
-                    .setMessage(R.string.panic_wipe_q2)
-                    .setPositiveButton(R.string.panic_wipe_confirm) { _, _ ->
-                        PanicWipe.wipe(this)
-                        val intent = Intent(this, WelcomeActivity::class.java).apply {
-                            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
-                                Intent.FLAG_ACTIVITY_CLEAR_TASK
-                        }
-                        startActivity(intent)
-                        finish()
+            rows += (actionRow(
+                getString(R.string.app_icon),
+                value = iconNames[Settings.iconVariant(this).ordinal]
+            ) {
+                val dialog = AlertDialog.Builder(this)
+                    .setTitle(R.string.app_icon)
+                    .setItems(iconNames.toTypedArray()) { _, which ->
+                        AppIcons.apply(this, IconVariant.values()[which])
+                        Toast.makeText(
+                            this, R.string.app_icon_changed, Toast.LENGTH_LONG
+                        ).show()
+                        refreshSettings()
                     }
                     .setNegativeButton(R.string.cancel, null)
                     .show()
-            }
-        })
-        container.addView(secondaryText(getString(R.string.panic_wipe_desc)))
+                Glass.blurBehind(dialog)
+            })
+            rows += (actionRow(getString(R.string.how_it_works)) {
+                startActivity(
+                    Intent(this, WelcomeActivity::class.java)
+                        .putExtra(WelcomeActivity.EXTRA_REOPEN, true)
+                )
+            })
+            rows += (actionRow(
+                getString(R.string.invite_share_apk),
+                subtitle = getString(R.string.invite_desc)
+            ) {
+                InviteShare.shareApk(this)
+            })
+            addGroupedSection(container, getString(R.string.section_design), rows)
+        }
 
-        // Developer credit, pinned as the very last line of Settings.
+        run {
+            val rows = mutableListOf<View>()
+            val version = try {
+                packageManager.getPackageInfo(packageName, 0).versionName
+            } catch (e: Exception) {
+                "?"
+            }
+            rows += (infoCard(getString(R.string.about_app, version)))
+            addGroupedSection(container, getString(R.string.section_about), rows)
+        }
+
+        run {
+            val rows = mutableListOf<View>()
+            rows += (actionRow(getString(R.string.backup_export)) {
+                promptBackupPassphrase(confirm = true) { passphrase ->
+                    pendingExportPassphrase = passphrase
+                    val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TITLE, "mesh-messenger-backup.txt")
+                    }
+                    try {
+                        @Suppress("DEPRECATION")
+                        startActivityForResult(intent, REQUEST_BACKUP_EXPORT)
+                    } catch (e: Exception) {
+                        Toast.makeText(
+                            this, R.string.backup_export_failed,
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            })
+            rows += (actionRow(getString(R.string.backup_import)) {
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "*/*"
+                }
+                try {
+                    @Suppress("DEPRECATION")
+                    startActivityForResult(intent, REQUEST_BACKUP_IMPORT)
+                } catch (e: Exception) {
+                    Toast.makeText(
+                        this, R.string.backup_import_failed, Toast.LENGTH_LONG
+                    ).show()
+                }
+            })
+            addGroupedSection(container, getString(R.string.section_backup), rows, footer = getString(R.string.backup_desc))
+        }
+
+        run {
+            val rows = mutableListOf<View>()
+            rows += (actionRow(getString(R.string.clear_all_chats), danger = true) {
+                confirmAction(getString(R.string.clear_all_q)) {
+                    Store.clearAllChats(this)
+                    refresh()
+                    Toast.makeText(this, R.string.all_chats_cleared, Toast.LENGTH_SHORT).show()
+                }
+            })
+            rows += (actionRow(getString(R.string.panic_wipe), danger = true) {
+                // Double confirmation: this destroys the Mesh ID itself.
+                confirmAction(getString(R.string.panic_wipe_q)) {
+                    AlertDialog.Builder(this)
+                        .setTitle(R.string.panic_wipe)
+                        .setMessage(R.string.panic_wipe_q2)
+                        .setPositiveButton(R.string.panic_wipe_confirm) { _, _ ->
+                            PanicWipe.wipe(this)
+                            val intent = Intent(this, WelcomeActivity::class.java).apply {
+                                flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                                    Intent.FLAG_ACTIVITY_CLEAR_TASK
+                            }
+                            startActivity(intent)
+                            finish()
+                        }
+                        .setNegativeButton(R.string.cancel, null)
+                        .show()
+                }
+            })
+            addGroupedSection(container, getString(R.string.section_danger), rows, footer = getString(R.string.panic_wipe_desc))
+        }
+
+        // Developer credit, pinned as the very last line of the You tab.
         container.addView(TextView(this).apply {
             text = "Made with ❤️ by Hussain"
             gravity = Gravity.CENTER
@@ -1884,6 +1867,7 @@ class MainActivity : SecureActivity() {
     private fun largeTitle(text: String): TextView = TextView(this).apply {
         this.text = text
         textSize = 34f
+        letterSpacing = -0.01f
         setTypeface(null, Typeface.BOLD)
         setTextColor(ContextCompat.getColor(this@MainActivity, R.color.ios_label))
         setPadding(dp(4), 0, 0, dp(8))
@@ -1892,6 +1876,7 @@ class MainActivity : SecureActivity() {
     private fun secondaryText(text: String): TextView = TextView(this).apply {
         this.text = text
         textSize = 14f
+        setLineSpacing(0f, 1.25f)
         setTextColor(ContextCompat.getColor(this@MainActivity, R.color.ios_secondary_label))
         setPadding(dp(4), dp(4), dp(4), dp(12))
     }
@@ -1901,36 +1886,193 @@ class MainActivity : SecureActivity() {
         textSize = 13f
         letterSpacing = 0.06f
         setTextColor(ContextCompat.getColor(this@MainActivity, R.color.ios_secondary_label))
-        setPadding(dp(16), dp(24), 0, dp(7))
+        setPadding(dp(16), dp(26), 0, dp(7))
+    }
+
+    /** Grouped-list footer under a card, WhatsApp/iOS style. */
+    private fun footerText(text: String): TextView = TextView(this).apply {
+        this.text = text
+        textSize = 13f
+        setLineSpacing(0f, 1.25f)
+        setTextColor(ContextCompat.getColor(this@MainActivity, R.color.ios_secondary_label))
+        setPadding(dp(16), dp(8), dp(16), 0)
+    }
+
+    /** Hairline between grouped rows, inset to the label column. */
+    private fun rowSeparator(insetDp: Int = 57): View = View(this).apply {
+        layoutParams = android.widget.LinearLayout.LayoutParams(
+            android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+            (0.5f * resources.displayMetrics.density).toInt().coerceAtLeast(1)
+        ).apply { marginStart = dp(insetDp) }
+        setBackgroundColor(
+            ContextCompat.getColor(this@MainActivity, R.color.ios_separator)
+        )
+    }
+
+    /**
+     * One grouped card per section: optional label above, rows inside a
+     * single flat card separated by inset hairlines, optional footer.
+     */
+    private fun addGroupedSection(
+        container: android.widget.LinearLayout,
+        title: String?,
+        rows: List<View>,
+        footer: String? = null,
+        separatorInsetDp: Int = 57
+    ) {
+        if (title != null) container.addView(sectionLabel(title))
+        val card = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setBackgroundResource(R.drawable.bg_group_card)
+            layoutParams = android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { if (title == null) topMargin = dp(14) }
+        }
+        rows.forEachIndexed { index, row ->
+            if (index > 0) card.addView(rowSeparator(separatorInsetDp))
+            card.addView(row)
+        }
+        container.addView(card)
+        if (footer != null) container.addView(footerText(footer))
+    }
+
+    /** Colored 29dp icon tile with a white glyph, WhatsApp Settings style. */
+    private fun iconTile(iconRes: Int, tileRes: Int): ImageView =
+        ImageView(this).apply {
+            layoutParams = android.widget.LinearLayout.LayoutParams(dp(29), dp(29))
+            setBackgroundResource(tileRes)
+            setImageResource(iconRes)
+            setColorFilter(Color.WHITE)
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+            contentDescription = null
+        }
+
+    /** Icon + tile for a settings row, keyed by its visible label. */
+    private fun iconFor(label: String): Pair<Int, Int> = when (label) {
+        getString(R.string.notifications) ->
+            R.drawable.ic_notification to R.drawable.bg_feature_tile_green
+        getString(R.string.read_receipts) ->
+            R.drawable.ic_tab_chats to R.drawable.bg_feature_tile_blue
+        getString(R.string.typing_indicator) ->
+            R.drawable.ic_emoji to R.drawable.bg_feature_tile_purple
+        getString(R.string.fast_mode) ->
+            R.drawable.ic_arrow_up to R.drawable.bg_feature_tile_orange
+        getString(R.string.wifi_aware) ->
+            R.drawable.ic_mesh_nodes to R.drawable.bg_feature_tile_blue
+        getString(R.string.wifi_direct) ->
+            R.drawable.ic_share to R.drawable.bg_feature_tile_teal
+        getString(R.string.adaptive_battery) ->
+            R.drawable.ic_schedule to R.drawable.bg_feature_tile_green
+        getString(R.string.battery_saver) ->
+            R.drawable.ic_wifi_off to R.drawable.bg_feature_tile_orange
+        getString(R.string.radio_reset_tuning) ->
+            R.drawable.ic_mesh_nodes to R.drawable.bg_feature_tile_purple
+        getString(R.string.app_lock) ->
+            R.drawable.ic_shield to R.drawable.bg_feature_tile_green
+        getString(R.string.app_lock_change_pin) ->
+            R.drawable.ic_id_card to R.drawable.bg_feature_tile_blue
+        getString(R.string.lock_timeout) ->
+            R.drawable.ic_schedule to R.drawable.bg_feature_tile_purple
+        getString(R.string.screenshot_protection) ->
+            R.drawable.ic_camera_white to R.drawable.bg_feature_tile_orange
+        getString(R.string.rotate_keys) ->
+            R.drawable.ic_share to R.drawable.bg_feature_tile_teal
+        getString(R.string.language) ->
+            R.drawable.ic_tab_profile to R.drawable.bg_feature_tile_blue
+        getString(R.string.appearance) ->
+            R.drawable.ic_palette to R.drawable.bg_feature_tile_pink
+        getString(R.string.haptics) ->
+            R.drawable.ic_emoji to R.drawable.bg_feature_tile_pink
+        getString(R.string.bubble_style) ->
+            R.drawable.ic_tab_chats to R.drawable.bg_feature_tile_teal
+        getString(R.string.app_icon) ->
+            R.drawable.ic_gallery to R.drawable.bg_feature_tile_purple
+        getString(R.string.how_it_works) ->
+            R.drawable.ic_mesh_nodes to R.drawable.bg_feature_tile_blue
+        getString(R.string.invite_share_apk) ->
+            R.drawable.ic_share to R.drawable.bg_feature_tile_green
+        getString(R.string.backup_export) ->
+            R.drawable.ic_arrow_up to R.drawable.bg_feature_tile_green
+        getString(R.string.backup_import) ->
+            R.drawable.ic_attach to R.drawable.bg_feature_tile_blue
+        getString(R.string.clear_all_chats) ->
+            R.drawable.ic_tab_chats to R.drawable.bg_feature_tile_orange
+        getString(R.string.panic_wipe), getString(R.string.sos_title) ->
+            R.drawable.ic_sos to R.drawable.bg_feature_tile_red
+        else -> R.drawable.ic_mesh_nodes to R.drawable.bg_feature_tile_blue
+    }
+
+    private fun selectableRowBackground(row: View) {
+        val value = TypedValue()
+        if (theme.resolveAttribute(
+                android.R.attr.selectableItemBackground, value, true
+            )
+        ) {
+            row.setBackgroundResource(value.resourceId)
+        }
+    }
+
+    /** Label (+ optional subtitle) column shared by grouped rows. */
+    private fun rowTexts(
+        label: String,
+        subtitle: String?,
+        danger: Boolean = false
+    ): View {
+        val texts = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            layoutParams = android.widget.LinearLayout.LayoutParams(
+                0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+            ).apply { marginStart = dp(12) }
+        }
+        texts.addView(TextView(this).apply {
+            text = label
+            textSize = 17f
+            setTextColor(
+                ContextCompat.getColor(
+                    this@MainActivity,
+                    if (danger) R.color.ios_red else R.color.ios_label
+                )
+            )
+        })
+        if (subtitle != null) {
+            texts.addView(TextView(this).apply {
+                text = subtitle
+                textSize = 13f
+                setLineSpacing(0f, 1.25f)
+                setTextColor(
+                    ContextCompat.getColor(
+                        this@MainActivity, R.color.ios_secondary_label
+                    )
+                )
+                setPadding(0, dp(2), dp(8), 0)
+            })
+        }
+        return texts
     }
 
     private fun switchRow(
         label: String,
         initial: Boolean,
+        subtitle: String? = null,
         onChange: (Boolean) -> Unit
     ): View {
         val row = android.widget.LinearLayout(this).apply {
             orientation = android.widget.LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.CENTER_VERTICAL
-            setBackgroundResource(R.drawable.bg_group_card)
-            elevation = dp(1).toFloat()
-            setPadding(dp(16), dp(10), dp(16), dp(10))
+            minimumHeight = dp(52)
+            setPadding(dp(16), dp(8), dp(16), dp(8))
             layoutParams = android.widget.LinearLayout.LayoutParams(
                 android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
                 android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(8) }
-        }
-        row.addView(TextView(this).apply {
-            text = label
-            textSize = 17f
-            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.ios_label))
-            layoutParams = android.widget.LinearLayout.LayoutParams(
-                0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f
             )
-        })
+        }
+        val (icon, tile) = iconFor(label)
+        row.addView(iconTile(icon, tile))
+        row.addView(rowTexts(label, subtitle))
         row.addView(Switch(this).apply {
             isChecked = initial
-            // iOS green switch.
+            // WhatsApp green switch.
             val states = arrayOf(
                 intArrayOf(android.R.attr.state_checked),
                 intArrayOf()
@@ -1953,39 +2095,72 @@ class MainActivity : SecureActivity() {
     private fun actionRow(
         label: String,
         danger: Boolean = false,
+        value: String? = null,
+        subtitle: String? = null,
+        iconRes: Int? = null,
+        tileRes: Int? = null,
         onClick: () -> Unit
-    ): View = TextView(this).apply {
-        text = label
-        textSize = 17f
-        setTextColor(
-            ContextCompat.getColor(
-                this@MainActivity,
-                if (danger) R.color.ios_red else R.color.ios_blue
+    ): View {
+        val row = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            minimumHeight = dp(52)
+            setPadding(dp(16), dp(8), dp(12), dp(8))
+            isClickable = true
+            isFocusable = true
+            layoutParams = android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
             )
-        )
-        setBackgroundResource(R.drawable.bg_group_card)
-        elevation = dp(1).toFloat()
-        setPadding(dp(16), dp(14), dp(16), dp(14))
-        isClickable = true
-        isFocusable = true
-        layoutParams = android.widget.LinearLayout.LayoutParams(
-            android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
-            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { bottomMargin = dp(8) }
-        Glass.pressable(this, 0.98f)
-        setOnClickListener { onClick() }
+            setOnClickListener { onClick() }
+        }
+        selectableRowBackground(row)
+        val (icon, tile) = if (iconRes != null && tileRes != null) {
+            iconRes to tileRes
+        } else {
+            iconFor(label)
+        }
+        row.addView(iconTile(icon, tile))
+        row.addView(rowTexts(label, subtitle, danger))
+        if (value != null) {
+            row.addView(TextView(this).apply {
+                text = value
+                textSize = 16f
+                maxLines = 1
+                setTextColor(
+                    ContextCompat.getColor(
+                        this@MainActivity, R.color.ios_secondary_label
+                    )
+                )
+                layoutParams = android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginStart = dp(8) }
+            })
+        }
+        row.addView(ImageView(this).apply {
+            layoutParams = android.widget.LinearLayout.LayoutParams(dp(14), dp(14))
+                .apply { marginStart = dp(6) }
+            setImageResource(R.drawable.ic_chevron_right)
+            contentDescription = null
+        })
+        return row
     }
 
+    /** Plain text row inside a grouped card (diagnostics, about). */
     private fun infoCard(text: String): View = TextView(this).apply {
         this.text = text
         textSize = 15f
+        setLineSpacing(0f, 1.3f)
         setTextColor(ContextCompat.getColor(this@MainActivity, R.color.ios_label))
-        setBackgroundResource(R.drawable.bg_group_card)
-        elevation = dp(1).toFloat()
-        setPadding(dp(16), dp(14), dp(16), dp(14))
+        setPadding(dp(16), dp(12), dp(16), dp(12))
+        layoutParams = android.widget.LinearLayout.LayoutParams(
+            android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+        )
     }
 
-    // ---- Profile tab ----
+    // ---- You tab (profile part) ----
 
     private fun bindProfileTab() {
         val myId = Identity.myId(this)
@@ -2009,43 +2184,38 @@ class MainActivity : SecureActivity() {
         findViewById<View>(R.id.tabPhotoRow).setOnClickListener {
             photoLauncher.launch("image/*")
         }
-        // QR rows added programmatically under the ID card.
-        val shareRow = findViewById<View>(R.id.tabShareRow)
-        val card = shareRow.parent as? android.view.ViewGroup
-        if (card != null && card.findViewWithTag<View>("qrRows") == null) {
-            val qrRow = TextView(this).apply {
-                tag = "qrRows"
-                text = getString(R.string.my_qr_row)
-                textSize = 17f
-                setTextColor(
-                    ContextCompat.getColor(this@MainActivity, R.color.ios_blue)
-                )
-                setPadding(dp(16), dp(14), dp(16), dp(14))
-                isClickable = true
-                isFocusable = true
-                setOnClickListener {
-                    startActivity(Intent(this@MainActivity, QrActivity::class.java))
-                }
+        // Header tap edits the name below; QR button opens My QR.
+        findViewById<View>(R.id.tabProfileHeader).setOnClickListener {
+            findViewById<EditText>(R.id.tabNameInput).requestFocus()
+        }
+        findViewById<View>(R.id.tabQrButton).setOnClickListener {
+            startActivity(Intent(this, QrActivity::class.java))
+        }
+        // QR rows added programmatically inside the Mesh ID card,
+        // same grouped-row style as Copy / Share above them.
+        val card = findViewById<android.view.ViewGroup>(R.id.tabIdCard)
+        if (card.findViewWithTag<View>("qrRows") == null) {
+            val qrRow = actionRow(
+                getString(R.string.my_qr_row).removeSuffix("  ›").trimEnd(),
+                iconRes = R.drawable.ic_qr_code,
+                tileRes = R.drawable.bg_feature_tile_teal
+            ) {
+                startActivity(Intent(this, QrActivity::class.java))
             }
-            val scanRow = TextView(this).apply {
-                text = getString(R.string.scan_qr_row)
-                textSize = 17f
-                setTextColor(
-                    ContextCompat.getColor(this@MainActivity, R.color.ios_blue)
+            qrRow.tag = "qrRows"
+            val scanRow = actionRow(
+                getString(R.string.scan_qr_row).removeSuffix("  ›").trimEnd(),
+                iconRes = R.drawable.ic_camera_white,
+                tileRes = R.drawable.bg_feature_tile_purple
+            ) {
+                startActivity(
+                    Intent(this, QrActivity::class.java)
+                        .putExtra(QrActivity.EXTRA_SCAN, true)
                 )
-                setPadding(dp(16), dp(14), dp(16), dp(14))
-                isClickable = true
-                isFocusable = true
-                setOnClickListener {
-                    startActivity(
-                        Intent(this@MainActivity, QrActivity::class.java)
-                            .putExtra(QrActivity.EXTRA_SCAN, true)
-                    )
-                }
             }
-            Glass.pressable(qrRow, 0.98f)
-            Glass.pressable(scanRow, 0.98f)
+            card.addView(rowSeparator())
             card.addView(qrRow)
+            card.addView(rowSeparator())
             card.addView(scanRow)
         }
         Glass.pressable(findViewById(R.id.tabSaveButton), 0.97f)
@@ -2299,8 +2469,9 @@ class MainActivity : SecureActivity() {
             val group = row.group
             Avatar.bind(holder.avatar, row.title(), row.chatId())
             holder.name.text = row.title()
-            val indicators = (if (row.muted()) "🔕" else "") +
-                (if (row.pinned()) "📌" else "")
+            // Text symbols, not emoji: muted = ⊘, pinned = ⚑.
+            val indicators = (if (row.muted()) "⊘" else "") +
+                (if (row.pinned()) " ⚑" else "")
             holder.indicators.text = indicators
             holder.indicators.visibility =
                 if (indicators.isEmpty()) View.GONE else View.VISIBLE
@@ -2389,8 +2560,8 @@ class MainActivity : SecureActivity() {
                 }
             }
 
-            // WhatsApp-style unread: green count badge, green time,
-            // bold preview. Glass row material unchanged.
+            // WhatsApp unread: green count badge, green time,
+            // semibold preview on the flat row.
             val ctx = holder.itemView.context
             if (row.unread > 0) {
                 holder.unread.text =
@@ -2406,9 +2577,11 @@ class MainActivity : SecureActivity() {
                     else R.color.ios_secondary_label
                 )
             )
-            holder.time.setTypeface(
-                null, if (row.unread > 0) Typeface.BOLD else Typeface.NORMAL
-            )
+            holder.time.typeface = if (row.unread > 0) {
+                Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            } else {
+                Typeface.DEFAULT
+            }
             holder.preview.setTextColor(
                 ContextCompat.getColor(
                     ctx,
@@ -2420,10 +2593,16 @@ class MainActivity : SecureActivity() {
                     }
                 )
             )
-            holder.preview.setTypeface(
-                null, if (row.unread > 0) Typeface.BOLD else Typeface.NORMAL
-            )
-            holder.name.setTypeface(null, Typeface.BOLD)
+            holder.preview.typeface = if (row.unread > 0) {
+                Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            } else {
+                Typeface.DEFAULT
+            }
+            // Semibold name, WhatsApp iOS weight.
+            holder.name.typeface =
+                Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            holder.separator.visibility =
+                if (position == itemCount - 1) View.GONE else View.VISIBLE
             // Delivery ticks before the preview, like WhatsApp:
             // clock = waiting, one tick = sent, two = delivered,
             // two blue = read.
@@ -2439,7 +2618,8 @@ class MainActivity : SecureActivity() {
                 holder.ticks.setTextColor(
                     ContextCompat.getColor(
                         ctx,
-                        if (last.status >= MsgStatus.READ) R.color.ios_blue
+                        // Read ticks are WhatsApp blue #53BDEB.
+                        if (last.status >= MsgStatus.READ) R.color.wa_tick_read
                         else R.color.ios_secondary_label
                     )
                 )
@@ -2493,6 +2673,7 @@ class MainActivity : SecureActivity() {
             val ticks: TextView = view.findViewById(R.id.contactTicks)
             val indicators: TextView =
                 view.findViewById(R.id.contactIndicators)
+            val separator: View = view.findViewById(R.id.contactSeparator)
         }
     }
 }

@@ -7,6 +7,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PixelFormat
+import android.graphics.RectF
 import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -18,13 +23,19 @@ import android.os.Handler
 import android.os.Looper
 import android.graphics.Typeface
 import android.os.Bundle
+import android.content.res.ColorStateList
 import android.text.Editable
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.LayoutInflater
+import android.view.ViewOutlineProvider
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.ScrollView
@@ -35,6 +46,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
+import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import org.json.JSONArray
@@ -45,9 +57,14 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * WhatsApp-iOS-style chat: green bubbles mine, white theirs, reactions, replies,
- * edit/delete, forward, typing indicator, and honest delivery states
- * (Waiting / Sent / Delivered / Read) driven only by real acks.
+ * WhatsApp iOS chat, as exact as the mesh allows: flat beige/dark
+ * wallpaper (no aurora), plain header with online/last-seen status,
+ * green/white bubbles with in-bubble time + ticks on every message
+ * (blue double tick only on a real read receipt), date chips once a
+ * day, the encryption notice as the first scrolling item, swipe
+ * right to reply, and the iOS composer (+, field with sticker icon,
+ * camera, mic that becomes a paper-plane send while typing).
+ * Delivery states stay honest, driven only by real acks.
  */
 class ChatActivity : SecureActivity() {
 
@@ -120,15 +137,25 @@ class ChatActivity : SecureActivity() {
 
     private val refreshListener: () -> Unit = { refresh() }
 
-    // Phase 4 design state.
-    private var auroraAnimator: Glass.AuroraAnimator? = null
     private var resumed = false
+    /** Packet activity can flip online/last-seen; refresh the header. */
+    private var lastHeaderRefreshAt = 0L
     private val activityListener: (String, Boolean) -> Unit =
         { _, _ ->
-            auroraAnimator?.setActivity(
-                MeshEngine.neighbourCount(), MeshEngine.packetsLastMinute()
-            )
+            val now = System.currentTimeMillis()
+            if (resumed && now - lastHeaderRefreshAt > 5_000L) {
+                lastHeaderRefreshAt = now
+                refreshHeader()
+            }
         }
+    /** Keeps typing/online/last-seen honest while the chat is open. */
+    private val headerTicker = object : Runnable {
+        override fun run() {
+            if (!resumed) return
+            refreshHeader()
+            mainHandler.postDelayed(this, 20_000L)
+        }
+    }
 
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -144,14 +171,10 @@ class ChatActivity : SecureActivity() {
                 finish()
                 return
             }
-        // Per-chat wallpaper/theme (Phase 4) behind the glass.
-        auroraAnimator = Glass.AuroraAnimator(
-            this,
-            Glass.applyAurora(
-                this, subtle = true, theme = Store.chatTheme(this, chatKey)
-            )
-        )
-        // Glass focusing in: brief RenderEffect blur pulse (API 31+).
+        // Flat WhatsApp wallpaper: beige in light mode, near-black
+        // in dark mode. A user-picked chat theme only tints the
+        // flat colour; there is no aurora behind the chat.
+        applyWallpaper()
         onBackPressedDispatcher.addCallback(
             this, object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
@@ -160,14 +183,49 @@ class ChatActivity : SecureActivity() {
                 }
             }
         )
-        findViewById<View>(R.id.themeButton).setOnClickListener {
-            showThemePicker()
-        }
-        Glass.pressable(findViewById(R.id.themeButton), 0.9f)
         findViewById<View>(R.id.chatHeaderCenter).setOnClickListener { showInfo() }
-        findViewById<View>(R.id.securityBanner).setOnClickListener { showInfo() }
-        Glass.pressable(findViewById(R.id.chatHeaderCenter), 0.96f)
-        Glass.pressable(findViewById(R.id.backButton), 0.94f)
+        // The plain WhatsApp header has no theme button; the per-chat
+        // theme/bubble-style picker lives on a long-press of the
+        // header so the feature is not lost.
+        findViewById<View>(R.id.chatHeaderCenter).setOnLongClickListener {
+            showThemePicker()
+            true
+        }
+        // Video/voice icons like WhatsApp, but honest: the mesh has
+        // no live calls, so tapping explains and points at voice
+        // notes instead of pretending to ring.
+        val videoButton = findViewById<ImageButton>(R.id.videoCallButton)
+        videoButton.setImageDrawable(HeaderIconDrawable(HeaderIconDrawable.Kind.VIDEO))
+        videoButton.imageTintList = ColorStateList.valueOf(
+            ContextCompat.getColor(this, R.color.ios_label)
+        )
+        videoButton.setOnClickListener { showNoCallsToast() }
+        val voiceButton = findViewById<ImageButton>(R.id.voiceCallButton)
+        voiceButton.setImageDrawable(HeaderIconDrawable(HeaderIconDrawable.Kind.PHONE))
+        voiceButton.imageTintList = ColorStateList.valueOf(
+            ContextCompat.getColor(this, R.color.ios_label)
+        )
+        voiceButton.setOnClickListener { showNoCallsToast() }
+        // Composer field: flat white/dark pill, hairline edge.
+        findViewById<View>(R.id.composerField).background =
+            GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 20f * resources.displayMetrics.density
+                setColor(
+                    if (Glass.isDark(this@ChatActivity)) {
+                        0xFF2A3942.toInt()
+                    } else {
+                        0xFFFFFFFF.toInt()
+                    }
+                )
+                setStroke(
+                    (0.75f * resources.displayMetrics.density).toInt()
+                        .coerceAtLeast(1),
+                    ContextCompat.getColor(
+                        this@ChatActivity, R.color.ios_separator
+                    )
+                )
+            }
         subtitle = findViewById(R.id.chatSubtitle)
         findViewById<View>(R.id.backButton).setOnClickListener {
             finish()
@@ -176,11 +234,13 @@ class ChatActivity : SecureActivity() {
 
         adapter = MessagesAdapter(
             onLongPress = { message -> showMessageMenu(message) },
-            onTap = { message -> onMessageTap(message) }
+            onTap = { message -> onMessageTap(message) },
+            onSecurityTap = { showInfo() }
         )
         messagesList = findViewById(R.id.messagesList)
         messagesList.layoutManager = LinearLayoutManager(this).apply { stackFromEnd = true }
         messagesList.adapter = adapter
+        attachSwipeToReply()
 
         messageInput = findViewById(R.id.messageInput)
         // Restore this chat's draft (Phase 3) before wiring watchers.
@@ -190,18 +250,14 @@ class ChatActivity : SecureActivity() {
             messageInput.setSelection(draft.length)
         }
         val attachButton = findViewById<View>(R.id.attachButton)
-        Glass.pressable(attachButton, 0.88f)
         attachButton.setOnClickListener { showAttachmentSheet() }
         val emojiButton = findViewById<View>(R.id.emojiButton)
-        Glass.pressable(emojiButton, 0.88f)
         emojiButton.setOnClickListener { showEmojiPicker() }
         cameraButton = findViewById(R.id.cameraButton)
-        Glass.pressable(cameraButton, 0.88f)
         cameraButton.setOnClickListener {
             if (canPost()) cameraLauncher.launch(null)
         }
         sendButton = findViewById(R.id.sendButton)
-        Glass.pressable(sendButton, 0.88f)
         sendButton.setOnClickListener {
             // WhatsApp behaviour: mic when empty, send when typing.
             if (messageInput.text.toString().trim().isEmpty()) {
@@ -238,10 +294,8 @@ class ChatActivity : SecureActivity() {
         MeshEngine.openChatId = chatKey
         MeshEngine.listeners.add(refreshListener)
         MeshEngine.activityListeners.add(activityListener)
-        auroraAnimator?.setActivity(
-            MeshEngine.neighbourCount(), MeshEngine.packetsLastMinute()
-        )
-        auroraAnimator?.start()
+        mainHandler.removeCallbacks(headerTicker)
+        mainHandler.postDelayed(headerTicker, 20_000L)
         refresh()
         if (groupId == null && channelId == null) {
             // Read receipt for the latest incoming message.
@@ -260,7 +314,7 @@ class ChatActivity : SecureActivity() {
         if (MeshEngine.openChatId == chatKey) MeshEngine.openChatId = null
         MeshEngine.listeners.remove(refreshListener)
         MeshEngine.activityListeners.remove(activityListener)
-        auroraAnimator?.stop()
+        mainHandler.removeCallbacks(headerTicker)
         if (editing == null && ::messageInput.isInitialized) {
             Store.setDraft(this, chatKey, messageInput.text.toString())
         }
@@ -270,8 +324,197 @@ class ChatActivity : SecureActivity() {
         super.onPause()
     }
 
+
+    /**
+     * Flat WhatsApp wallpaper. The default theme is the exact
+     * WhatsApp beige (#ECE5DD) / dark (#0B141A); a theme the user
+     * picked for this chat only tints that flat colour.
+     */
+    private fun applyWallpaper() {
+        val dark = Glass.isDark(this)
+        val theme = Store.chatTheme(this, chatKey)
+        val base = if (dark) 0xFF0B141A.toInt() else 0xFFECE5DD.toInt()
+        val color = if (theme == ChatTheme.AURORA) {
+            base
+        } else {
+            blend(base, theme.accentEnd, if (dark) 0.14f else 0.10f)
+        }
+        window.setBackgroundDrawable(
+            android.graphics.drawable.ColorDrawable(color)
+        )
+        findViewById<View>(R.id.chatRoot).setBackgroundColor(color)
+        findViewById<View>(R.id.messagesList).setBackgroundColor(color)
+    }
+
+    private fun blend(base: Int, tint: Int, fraction: Float): Int =
+        Color.rgb(
+            (Color.red(base) + (Color.red(tint) - Color.red(base)) * fraction)
+                .toInt(),
+            (Color.green(base) +
+                (Color.green(tint) - Color.green(base)) * fraction).toInt(),
+            (Color.blue(base) +
+                (Color.blue(tint) - Color.blue(base)) * fraction).toInt()
+        )
+
+    /** Honest call icons: no live calls exist on the mesh. */
+    private fun showNoCallsToast() {
+        Toast.makeText(
+            this,
+            "Calls aren't available on the mesh yet — " +
+                "send a voice note instead.",
+            Toast.LENGTH_LONG
+        ).show()
+    }
+
+    /**
+     * WhatsApp-style presence from real mesh sightings only: heard
+     * in the last minute = "online", otherwise "last seen …" from
+     * the newest sighting we actually have, else their about line
+     * or Mesh ID. Never invents a time.
+     */
+    private fun presenceText(contact: Contact?): String {
+        val heardAt = maxOf(
+            MeshEngine.neighbourSnapshot()
+                .firstOrNull { it.first == contactId }?.third ?: 0L,
+            Store.heard(this)[contactId] ?: 0L
+        )
+        val now = System.currentTimeMillis()
+        return when {
+            heardAt > 0L && now - heardAt < 60_000L -> "online"
+            heardAt > 0L -> "last seen " + lastSeenWhen(heardAt)
+            !contact?.about.isNullOrBlank() -> contact!!.about
+            else -> Identity.format(contactId)
+        }
+    }
+
+    private fun lastSeenWhen(timestamp: Long): String {
+        val locale = Settings.locale(this)
+        val time = SimpleDateFormat("h:mm a", locale)
+            .format(Date(timestamp))
+        val today = Calendar.getInstance()
+        val then = Calendar.getInstance().apply { timeInMillis = timestamp }
+        val yesterday = Calendar.getInstance().apply {
+            add(Calendar.DAY_OF_YEAR, -1)
+        }
+        fun sameDay(a: Calendar, b: Calendar) =
+            a.get(Calendar.YEAR) == b.get(Calendar.YEAR) &&
+                a.get(Calendar.DAY_OF_YEAR) == b.get(Calendar.DAY_OF_YEAR)
+        return when {
+            sameDay(then, today) -> "today at $time"
+            sameDay(then, yesterday) -> "yesterday at $time"
+            else -> SimpleDateFormat("MMM d", locale)
+                .format(Date(timestamp)) + " at $time"
+        }
+    }
+
+    /**
+     * Swipe a bubble right to reply, WhatsApp-style. The row
+     * follows the finger, a reply arrow fades in behind it, and
+     * crossing the threshold starts the reply (with a haptic).
+     * The security notice and read-only chats never swipe.
+     */
+    private fun attachSwipeToReply() {
+        val density = resources.displayMetrics.density
+        val threshold = 64f * density
+        var hapticFired = false
+        val callback = object : ItemTouchHelper.SimpleCallback(
+            0, ItemTouchHelper.RIGHT
+        ) {
+            override fun onMove(
+                recyclerView: RecyclerView,
+                viewHolder: RecyclerView.ViewHolder,
+                target: RecyclerView.ViewHolder
+            ): Boolean = false
+
+            override fun getSwipeDirs(
+                recyclerView: RecyclerView,
+                viewHolder: RecyclerView.ViewHolder
+            ): Int {
+                val message = adapter.messageAt(
+                    viewHolder.bindingAdapterPosition
+                ) ?: return 0
+                val channel = channel()
+                val group = group()
+                val canReply = !message.deleted &&
+                    (channel == null || channel.mine) &&
+                    (group == null || !group.left)
+                return if (canReply) ItemTouchHelper.RIGHT else 0
+            }
+
+            override fun getSwipeThreshold(
+                viewHolder: RecyclerView.ViewHolder
+            ): Float = 0.18f
+
+            override fun onChildDraw(
+                c: Canvas, recyclerView: RecyclerView,
+                viewHolder: RecyclerView.ViewHolder,
+                dX: Float, dY: Float, actionState: Int,
+                isCurrentlyActive: Boolean
+            ) {
+                val itemView = viewHolder.itemView
+                // Cap the travel like WhatsApp; the bubble springs
+                // back once the reply starts.
+                val capped = dX.coerceIn(0f, threshold * 1.35f)
+                if (capped > 0f) {
+                    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = ContextCompat.getColor(
+                            this@ChatActivity, R.color.ios_secondary_label
+                        )
+                        alpha = (255 * (capped / threshold).coerceIn(0f, 1f))
+                            .toInt()
+                        textSize = 22f * density
+                        textAlign = Paint.Align.CENTER
+                    }
+                    val cy = itemView.top + itemView.height / 2f +
+                        paint.textSize / 3f
+                    c.drawText("↩", 26f * density, cy, paint)
+                }
+                if (isCurrentlyActive && capped >= threshold &&
+                    !hapticFired
+                ) {
+                    hapticFired = true
+                    Haptics.perform(itemView, Haptics.Kind.TAB)
+                }
+                if (!isCurrentlyActive) hapticFired = false
+                // Move only the bubble row; the date chip stays put.
+                (viewHolder as? MessagesAdapter.Holder)?.row
+                    ?.translationX = capped
+                super.onChildDraw(
+                    c, recyclerView, viewHolder, 0f, 0f,
+                    actionState, isCurrentlyActive
+                )
+            }
+
+            override fun clearView(
+                recyclerView: RecyclerView,
+                viewHolder: RecyclerView.ViewHolder
+            ) {
+                (viewHolder as? MessagesAdapter.Holder)?.row
+                    ?.translationX = 0f
+                super.clearView(recyclerView, viewHolder)
+            }
+
+            override fun onSwiped(
+                viewHolder: RecyclerView.ViewHolder, direction: Int
+            ) {
+                val position = viewHolder.bindingAdapterPosition
+                val message = adapter.messageAt(position)
+                // Reset the row, then open the reply bar.
+                adapter.notifyItemChanged(position)
+                if (message != null && !message.deleted) {
+                    startReply(message)
+                }
+            }
+        }
+        ItemTouchHelper(callback).attachToRecyclerView(messagesList)
+    }
+
     private fun refreshHeader() {
         val channel = channel()
+        // Channels have no call icons in WhatsApp either.
+        val callVisibility = if (channel != null) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.videoCallButton).visibility = callVisibility
+        findViewById<View>(R.id.voiceCallButton).visibility = callVisibility
         if (channel != null) {
             findViewById<TextView>(R.id.chatTitle).text = channel.name
             Avatar.bind(findViewById(R.id.chatAvatar), channel.name, channel.id)
@@ -295,7 +538,21 @@ class ChatActivity : SecureActivity() {
             subtitle.text = when {
                 group.left -> getString(R.string.you_left_group)
                 typingName != null -> getString(R.string.name_typing, typingName)
-                else -> getString(R.string.members_tap_info, group.members.size)
+                else -> {
+                    // WhatsApp shows the member names under a group.
+                    val myId = Identity.myId(this)
+                    val names = group.members.map { memberId ->
+                        if (memberId == myId) {
+                            getString(R.string.you)
+                        } else {
+                            Store.contact(this, memberId)?.displayName()
+                                ?: Identity.format(memberId)
+                        }
+                    }
+                    names.joinToString(", ").ifBlank {
+                        getString(R.string.members_tap_info, group.members.size)
+                    }
+                }
             }
             updateBanner()
             return
@@ -309,15 +566,17 @@ class ChatActivity : SecureActivity() {
         subtitle.text = when {
             contact?.blocked == true -> getString(R.string.blocked)
             MeshEngine.isTyping(contactId) -> getString(R.string.typing)
-            !contact?.about.isNullOrBlank() -> contact!!.about
-            else -> Identity.format(contactId)
+            else -> presenceText(contact)
         }
         updateBanner()
     }
 
-    /** Honest encryption state banner — never claim what isn't true. */
+    /**
+     * Honest encryption notice — never claim what isn't true. It
+     * renders as the first item inside the scrolling list, like
+     * WhatsApp's yellow notice at the top of the chat.
+     */
     private fun updateBanner() {
-        val banner = findViewById<TextView>(R.id.securityBanner)
         val group = group()
         val channel = channel()
         val text = when {
@@ -341,14 +600,14 @@ class ChatActivity : SecureActivity() {
             }
         }
         val timer = Store.disappearTimer(this, chatKey)
-        banner.text = text +
+        val full = text +
             if (timer > 0L) {
                 " · " + getString(
                     R.string.disappearing_banner,
                     SecurityUi.disappearLabel(this, timer)
                 )
             } else ""
-        banner.visibility = View.VISIBLE
+        if (::adapter.isInitialized) adapter.setSecurityText(full)
     }
 
     /** Stored notice is a marker (or legacy English); show localized. */
@@ -357,10 +616,11 @@ class ChatActivity : SecureActivity() {
         else getString(R.string.security_notice)
 
     /**
-     * Per-chat theme + bubble style picker (Phase 4). Applies live:
-     * wallpaper aurora repaints, bubbles recolor, choice is stored
-     * per chat in Store (bubble style is global in Settings). Local
-     * only — the other phone keeps its own look.
+     * Per-chat theme + bubble style picker. Applies live: the flat
+     * wallpaper tint and bubble style change, choice is stored per
+     * chat in Store (bubble style is global in Settings). Local
+     * only — the other phone keeps its own look. The default theme
+     * is the exact WhatsApp beige/dark wallpaper.
      */
     private fun showThemePicker() {
         val density = resources.displayMetrics.density
@@ -403,7 +663,7 @@ class ChatActivity : SecureActivity() {
                 isClickable = true
                 isFocusable = true
                 contentDescription = label
-                setBackgroundResource(R.drawable.bg_glass_row)
+                setBackgroundResource(R.drawable.bg_group_card)
                 elevation = dp(0).toFloat()
                 setPadding(dp(14), dp(10), dp(14), dp(10))
                 layoutParams = LinearLayout.LayoutParams(
@@ -475,16 +735,7 @@ class ChatActivity : SecureActivity() {
             val swatch = swatchBase
             val row = pickerRow(getString(themeNames.getValue(theme)), swatch) {
                 Store.setChatTheme(this, chatKey, theme)
-                auroraAnimator?.stop()
-                auroraAnimator = Glass.AuroraAnimator(
-                    this,
-                    Glass.applyAurora(this, subtle = true, theme = theme)
-                )
-                auroraAnimator?.setActivity(
-                    MeshEngine.neighbourCount(),
-                    MeshEngine.packetsLastMinute()
-                )
-                if (resumed) auroraAnimator?.start()
+                applyWallpaper()
                 refresh()
             }
             themeChecks.add(row.tag as TextView)
@@ -805,16 +1056,61 @@ class ChatActivity : SecureActivity() {
 
     private fun updateSendButton() {
         val hasText = messageInput.text.toString().trim().isNotEmpty()
-        // Mic <-> send morph, camera hides while typing (WhatsApp).
-        // This runs on every keystroke, so only a real state change
-        // swaps the icon and plays the morph; re-typing inside the
-        // same state must not restart anything.
+        // WhatsApp iOS: plain mic icon when empty; while typing the
+        // camera hides and a paper-plane send button appears in a
+        // green circle. This runs on every keystroke, so only a
+        // real state change swaps the icon and plays the morph;
+        // re-typing inside the same state must not restart anything.
         val changed = sendButtonHasText != null &&
             sendButtonHasText != hasText
         sendButtonHasText = hasText
-        sendButton.setImageResource(
-            if (hasText) R.drawable.ic_arrow_up else R.drawable.ic_mic
-        )
+        val density = resources.displayMetrics.density
+        if (hasText) {
+            sendButton.setImageDrawable(
+                HeaderIconDrawable(HeaderIconDrawable.Kind.SEND_PLANE)
+            )
+            sendButton.imageTintList =
+                ColorStateList.valueOf(Color.WHITE)
+            sendButton.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(
+                    ContextCompat.getColor(
+                        this@ChatActivity, R.color.ios_blue
+                    )
+                )
+            }
+            val pad = (9f * density).toInt()
+            sendButton.setPadding(pad, pad, pad, pad)
+            // Shrink to the circle, centred in the bar like WhatsApp.
+            sendButton.layoutParams =
+                (sendButton.layoutParams as LinearLayout.LayoutParams)
+                    .apply {
+                        width = (36f * density).toInt()
+                        height = (36f * density).toInt()
+                        gravity = Gravity.CENTER_VERTICAL
+                        marginStart = (4f * density).toInt()
+                        marginEnd = (2f * density).toInt()
+                    }
+        } else {
+            sendButton.setImageResource(R.drawable.ic_mic)
+            sendButton.imageTintList = ColorStateList.valueOf(
+                ContextCompat.getColor(this, R.color.ios_label)
+            )
+            sendButton.setBackgroundResource(
+                android.R.drawable.list_selector_background
+            )
+            val pad = (8f * density).toInt()
+            sendButton.setPadding(pad, pad, pad, pad)
+            sendButton.layoutParams =
+                (sendButton.layoutParams as LinearLayout.LayoutParams)
+                    .apply {
+                        width = (40f * density).toInt()
+                        height = (44f * density).toInt()
+                        gravity = Gravity.BOTTOM
+                        marginStart = 0
+                        marginEnd = 0
+                    }
+        }
         if (changed && !Glass.reducedMotion(this)) {
             sendButton.animate().cancel()
             sendButton.scaleX = 0.85f
@@ -942,9 +1238,7 @@ class ChatActivity : SecureActivity() {
         refreshHeader()
         adapter.theme = Store.chatTheme(this, chatKey)
         adapter.bubbleStyle = Settings.bubbleStyle(this)
-        auroraAnimator?.setActivity(
-            MeshEngine.neighbourCount(), MeshEngine.packetsLastMinute()
-        )
+        adapter.playingUid = voicePlayer.playingUid
         adapter.submit(Store.messages(this, chatKey))
         if (adapter.itemCount > 0) messagesList.scrollToPosition(adapter.itemCount - 1)
     }
@@ -2086,9 +2380,46 @@ class ChatActivity : SecureActivity() {
 
     private fun showMessageMenu(message: ChatMessage) {
         val reactions = listOf("❤️", "😂", "😮", "😢", "👍", "👎")
+        val isScheduled = Scheduling.isPending(
+            message.scheduledAt, System.currentTimeMillis()
+        )
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(36, 36, 36, 12)
+        }
+        if (message.outgoing && !message.deleted) {
+            val detail = when {
+                isScheduled -> getString(
+                    R.string.scheduled_for,
+                    SimpleDateFormat(
+                        "MMM d, h:mm a", Settings.locale(this)
+                    ).format(Date(message.scheduledAt))
+                )
+                message.status == MsgStatus.READ ->
+                    getString(R.string.read)
+                message.ackedBy.isNotEmpty() ->
+                    getString(R.string.delivered_to, message.ackedBy.size)
+                message.status == MsgStatus.DELIVERED &&
+                    message.relayHops > 0 -> getString(
+                    R.string.delivered_relays, message.relayHops
+                )
+                message.status == MsgStatus.DELIVERED ->
+                    getString(R.string.delivered)
+                message.status == MsgStatus.WAITING ->
+                    getString(R.string.waiting_deliver)
+                else -> getString(R.string.sent)
+            }
+            container.addView(TextView(this).apply {
+                text = detail
+                textSize = 13f
+                gravity = Gravity.CENTER
+                setTextColor(
+                    ContextCompat.getColor(
+                        this@ChatActivity, R.color.ios_secondary_label
+                    )
+                )
+                setPadding(0, 0, 0, 18)
+            })
         }
         val reactionRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -2097,9 +2428,6 @@ class ChatActivity : SecureActivity() {
         container.addView(reactionRow)
 
         val actions = mutableListOf<String>()
-        val isScheduled = Scheduling.isPending(
-            message.scheduledAt, System.currentTimeMillis()
-        )
         if (!message.deleted) {
             actions += getString(R.string.reply)
             if (message.kind == MsgKind.TEXT ||
@@ -2177,7 +2505,20 @@ class ChatActivity : SecureActivity() {
                 text = emoji
                 textSize = 26f
                 gravity = Gravity.CENTER
-                setBackgroundResource(R.drawable.bg_glass_circle)
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(
+                        ContextCompat.getColor(
+                            this@ChatActivity, R.color.surface_solid
+                        )
+                    )
+                    setStroke(
+                        (1f * density).toInt().coerceAtLeast(1),
+                        ContextCompat.getColor(
+                            this@ChatActivity, R.color.ios_separator
+                        )
+                    )
+                }
                 elevation = 4f * density
                 layoutParams = LinearLayout.LayoutParams(
                     (54 * density).toInt(), (54 * density).toInt()
@@ -2300,19 +2641,32 @@ class ChatActivity : SecureActivity() {
 
     private class MessagesAdapter(
         private val onLongPress: (ChatMessage) -> Unit,
-        private val onTap: (ChatMessage) -> Unit
-    ) : RecyclerView.Adapter<MessagesAdapter.Holder>() {
+        private val onTap: (ChatMessage) -> Unit,
+        private val onSecurityTap: () -> Unit
+    ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
         private var messages: List<ChatMessage> = emptyList()
         private val seenUids = HashSet<String>()
+        private var securityText: String = ""
 
-        /** Phase 4 look, set by the activity before every submit. */
+        /** User-picked look; defaults render exact WhatsApp. */
         var theme: ChatTheme = ChatTheme.AURORA
         var bubbleStyle: BubbleStyle = BubbleStyle.GLASS
+        var playingUid: String = ""
         private var initialSubmitDone = false
         private val bubbleCache = HashMap<String, Drawable>()
         private val bitmapCache =
             HashMap<String, android.graphics.Bitmap>()
+
+        fun setSecurityText(text: String) {
+            if (text == securityText) return
+            securityText = text
+            if (initialSubmitDone) notifyItemChanged(0)
+        }
+
+        /** Adapter position 0 is the security notice, then messages. */
+        fun messageAt(position: Int): ChatMessage? =
+            messages.getOrNull(position - 1)
 
         fun submit(list: List<ChatMessage>) {
             messages = list
@@ -2326,17 +2680,23 @@ class ChatActivity : SecureActivity() {
             notifyDataSetChanged()
         }
 
+        override fun getItemViewType(position: Int): Int =
+            if (position == 0) VIEW_SECURITY else VIEW_MESSAGE
+
+        override fun getItemCount(): Int = messages.size + 1
+
         /**
-         * Bubble material (Phase 4): theme accent + style
-         * (glass/gradient/solid), 22dp corners with a 7dp tail on
-         * the last bubble of a group. Cached per combination; the
-         * cache is tiny (2 sides x 3 styles x 2 tails).
+         * Flat WhatsApp bubble: green mine (#D9FDD3 / dark
+         * #005C4B), white theirs (#FFFFFF / dark #1F2C34), 9dp
+         * corners with the small tail corner at the top-outer edge
+         * of the first bubble in a group. Only a bubble style the
+         * user explicitly picked in Settings deviates from this.
          */
         private fun bubbleBackground(
-            context: Context, outgoing: Boolean, lastInGroup: Boolean
+            context: Context, outgoing: Boolean, firstInGroup: Boolean
         ): Drawable {
             val dark = Glass.isDark(context)
-            val key = "${theme.id}|${bubbleStyle.id}|$outgoing|$lastInGroup|$dark"
+            val key = "${theme.id}|${bubbleStyle.id}|$outgoing|$firstInGroup|$dark"
             // Clone from the cached constant state: sharing one
             // Drawable instance between bubbles makes them fight
             // over bounds (wrong corners on differently sized rows).
@@ -2346,64 +2706,44 @@ class ChatActivity : SecureActivity() {
             val density = context.resources.displayMetrics.density
             val big = 9f * density
             val tail = 2f * density
-            val radii = if (outgoing) {
-                floatArrayOf(big, big, big, big, tail, tail, big, big)
-            } else {
-                floatArrayOf(big, big, big, big, big, big, tail, tail)
+            val radii = floatArrayOf(big, big, big, big, big, big, big, big)
+            if (firstInGroup) {
+                // WhatsApp tail: top-right mine, top-left theirs.
+                if (outgoing) {
+                    radii[2] = tail; radii[3] = tail
+                } else {
+                    radii[0] = tail; radii[1] = tail
+                }
             }
-            if (!lastInGroup) {
-                for (i in radii.indices) radii[i] = big
-            }
-            val base: GradientDrawable
-            if (outgoing) {
-                base = when (bubbleStyle) {
-                    // Slightly translucent so the aurora tints the
-                    // glass; still deep enough for white text.
-                    BubbleStyle.GLASS -> GradientDrawable().apply {
-                        setColor(if (dark) 0xFF005C4B.toInt() else 0xFFD9FDD3.toInt())
-                    }
-                    BubbleStyle.GRADIENT -> GradientDrawable(
+            val base: GradientDrawable = when {
+                bubbleStyle == BubbleStyle.GRADIENT && outgoing ->
+                    GradientDrawable(
                         GradientDrawable.Orientation.TL_BR,
                         intArrayOf(theme.blobs(dark)[1], theme.accentEnd)
                     )
-                    BubbleStyle.SOLID -> GradientDrawable().apply {
-                        setColor(theme.accentEnd)
-                    }
-                }
-                base.setStroke(
-                    (1f * density).toInt().coerceAtLeast(1), 0x59FFFFFF
-                )
-            } else {
-                val blobs = theme.blobs(dark)
-                base = when (bubbleStyle) {
-                    BubbleStyle.GLASS -> GradientDrawable().apply {
-                        setColor(if (dark) 0xFF1F2C34.toInt() else 0xFFFFFFFF.toInt())
-                    }
-                    BubbleStyle.GRADIENT -> GradientDrawable(
+                bubbleStyle == BubbleStyle.GRADIENT -> {
+                    val blobs = theme.blobs(dark)
+                    GradientDrawable(
                         GradientDrawable.Orientation.TL_BR,
                         intArrayOf(
                             withAlpha(blobs[0], if (dark) 0.55f else 0.45f),
                             withAlpha(blobs[2], if (dark) 0.45f else 0.35f)
                         )
                     )
-                    BubbleStyle.SOLID -> GradientDrawable().apply {
-                        setColor(if (dark) 0xFF1F2C34.toInt() else 0xFFFFFFFF.toInt())
-                    }
                 }
-                base.setStroke(
-                    (1f * density).toInt().coerceAtLeast(1),
-                    if (dark) 0x47FFFFFF else 0xE6FFFFFF.toInt()
-                )
+                bubbleStyle == BubbleStyle.SOLID && outgoing ->
+                    GradientDrawable().apply { setColor(theme.accentEnd) }
+                outgoing -> GradientDrawable().apply {
+                    setColor(if (dark) 0xFF005C4B.toInt() else 0xFFD9FDD3.toInt())
+                }
+                else -> GradientDrawable().apply {
+                    setColor(if (dark) 0xFF1F2C34.toInt() else 0xFFFFFFFF.toInt())
+                }
             }
             base.cornerRadii = radii
-            // Unified v4: bubbles are content, not chrome — no glass
-            // stack on any style. GLASS keeps only its translucent
-            // fill (the user's chosen bubble style), GRADIENT its
-            // gradient, SOLID stays flat.
-            val result: Drawable = base
             if (bubbleCache.size > 24) bubbleCache.clear()
-            bubbleCache[key] = result
-            return result.constantState?.newDrawable() ?: result
+            bubbleCache[key] = base
+            return base.constantState?.newDrawable() ?: base
         }
 
         private fun withAlpha(color: Int, fraction: Float): Int =
@@ -2412,75 +2752,159 @@ class ChatActivity : SecureActivity() {
                 Color.red(color), Color.green(color), Color.blue(color)
             )
 
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
+        /** Small flat rounded chip (date, reaction, notice, quote). */
+        private fun flatChip(
+            context: Context, fill: Int, radiusDp: Float
+        ): GradientDrawable = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radiusDp *
+                context.resources.displayMetrics.density
+            setColor(fill)
+        }
+
+        override fun onCreateViewHolder(
+            parent: ViewGroup, viewType: Int
+        ): RecyclerView.ViewHolder {
+            if (viewType == VIEW_SECURITY) {
+                val ctx = parent.context
+                val density = ctx.resources.displayMetrics.density
+                fun dp(v: Int) = (v * density).toInt()
+                val chip = TextView(ctx).apply {
+                    gravity = Gravity.CENTER
+                    textSize = 12.5f
+                    setLineSpacing(0f, 1.25f)
+                    setPadding(dp(14), dp(8), dp(14), dp(8))
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener { onSecurityTap() }
+                }
+                val wrap = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    setPadding(dp(28), dp(10), dp(28), dp(4))
+                    addView(
+                        chip,
+                        LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        )
+                    )
+                }
+                return SecurityHolder(wrap, chip)
+            }
             val view = LayoutInflater.from(parent.context)
                 .inflate(R.layout.item_message, parent, false)
             return Holder(view)
         }
 
-        override fun getItemCount(): Int = messages.size
-
-        override fun onBindViewHolder(holder: Holder, position: Int) {
+        override fun onBindViewHolder(
+            rawHolder: RecyclerView.ViewHolder, rawPosition: Int
+        ) {
+            if (rawHolder is SecurityHolder) {
+                val holder = rawHolder
+                val ctx = holder.itemView.context
+                val dark = Glass.isDark(ctx)
+                // WhatsApp's yellow encryption notice.
+                holder.chip.text = securityText
+                holder.chip.background = flatChip(
+                    ctx,
+                    if (dark) 0xFF182229.toInt() else 0xFFFDF3C6.toInt(),
+                    8f
+                )
+                holder.chip.setTextColor(
+                    if (dark) 0xFFFFD279.toInt() else 0xFF54656F.toInt()
+                )
+                holder.chip.elevation =
+                    1f * ctx.resources.displayMetrics.density
+                return
+            }
+            val holder = rawHolder as Holder
+            val position = rawPosition - 1
             val message = messages[position]
             val previous = messages.getOrNull(position - 1)
-            val next = messages.getOrNull(position + 1)
             val density = holder.itemView.resources.displayMetrics.density
+            fun dp(v: Float) = (v * density).toInt()
+            val ctx = holder.itemView.context
+            val dark = Glass.isDark(ctx)
 
-            val showTime = previous == null ||
-                !isSameDay(previous.timestamp, message.timestamp) ||
-                message.timestamp - previous.timestamp > 15 * 60 * 1000L
-            if (showTime) {
+            // Date chip once per day, date only (no time on it).
+            val newDay = previous == null ||
+                !isSameDay(previous.timestamp, message.timestamp)
+            if (newDay) {
                 holder.dateChip.visibility = View.VISIBLE
-                holder.dateChip.text = formatTimeLabel(holder.itemView.context, message.timestamp)
+                holder.dateChip.text = formatDateLabel(ctx, message.timestamp)
+                holder.dateChip.background = flatChip(
+                    ctx,
+                    if (dark) 0xFF182229.toInt() else 0xFFFFFFFF.toInt(),
+                    8f
+                )
+                holder.dateChip.setTextColor(
+                    ContextCompat.getColor(ctx, R.color.ios_secondary_label)
+                )
             } else {
                 holder.dateChip.visibility = View.GONE
             }
 
             val groupedWithPrevious = previous != null &&
                 previous.outgoing == message.outgoing &&
+                previous.senderId == message.senderId &&
                 message.timestamp - previous.timestamp <= 2 * 60 * 1000L &&
-                !showTime
-            val lastInGroup = next == null ||
-                next.outgoing != message.outgoing ||
-                next.timestamp - message.timestamp > 2 * 60 * 1000L
+                !newDay
+            val firstInGroup = !groupedWithPrevious
 
             val params = holder.itemView.layoutParams as ViewGroup.MarginLayoutParams
-            params.topMargin = ((if (groupedWithPrevious) 2 else 8) * density).toInt()
+            params.topMargin = dp(if (groupedWithPrevious) 2f else 8f)
             holder.itemView.layoutParams = params
 
+            holder.row.translationX = 0f
             val align = if (message.outgoing) Gravity.END else Gravity.START
             holder.row.gravity = align
-            // Group chats label incoming bubbles with the sender's name.
-            if (!message.outgoing && message.senderName.isNotBlank()) {
+            (holder.bubbleWrap.layoutParams as LinearLayout.LayoutParams)
+                .gravity = align
+
+            // Group chats label incoming bubbles with the sender's
+            // name, inside the bubble, in a per-sender colour.
+            val showSender = !message.outgoing &&
+                message.senderName.isNotBlank() && !groupedWithPrevious
+            if (showSender) {
                 holder.senderName.visibility = View.VISIBLE
                 holder.senderName.text = message.senderName
+                holder.senderName.setTextColor(
+                    senderColor(message.senderId.ifBlank { message.senderName })
+                )
             } else {
                 holder.senderName.visibility = View.GONE
             }
-            for (child in listOf<View>(
-                holder.senderName, holder.quote, holder.image, holder.text,
-                holder.reaction, holder.status
-            )) {
-                val lp = child.layoutParams as LinearLayout.LayoutParams
-                lp.gravity = align
-                child.layoutParams = lp
-            }
 
-            // Quoted reply snippet.
-            if (message.replyToText.isNotBlank() && !message.deleted) {
-                holder.quote.visibility = View.VISIBLE
+            // Quoted reply inside the bubble: accent edge + tint.
+            val showQuote = message.replyToText.isNotBlank() &&
+                !message.deleted
+            if (showQuote) {
+                holder.quoteBox.visibility = View.VISIBLE
                 holder.quote.text = message.replyToText
+                holder.quoteBox.background = flatChip(
+                    ctx,
+                    when {
+                        message.outgoing && dark -> 0xFF025144.toInt()
+                        message.outgoing -> 0xFFC7E8C0.toInt()
+                        dark -> 0xFF182229.toInt()
+                        else -> 0xFFF0F2F5.toInt()
+                    },
+                    6f
+                )
+                holder.quoteAccent.setBackgroundColor(
+                    ContextCompat.getColor(ctx, R.color.ios_blue)
+                )
             } else {
-                holder.quote.visibility = View.GONE
+                holder.quoteBox.visibility = View.GONE
             }
 
-            val ctx = holder.itemView.context
             val extra = try {
                 JSONObject(message.extra)
             } catch (e: Exception) {
                 JSONObject()
             }
-            // Photo image (or its tiny preview while receiving).
+            // Photo inside the bubble, corners rounded like WhatsApp.
             val showImage = message.kind == MsgKind.PHOTO &&
                 !message.deleted && message.mediaB64.isNotEmpty()
             if (showImage) {
@@ -2499,12 +2923,81 @@ class ChatActivity : SecureActivity() {
                     holder.image.setImageBitmap(bitmap)
                     holder.image.alpha =
                         if (extra.has("receiving")) 0.55f else 1f
+                    holder.image.outlineProvider =
+                        object : ViewOutlineProvider() {
+                            override fun getOutline(
+                                view: View, outline: android.graphics.Outline
+                            ) {
+                                outline.setRoundRect(
+                                    0, 0, view.width, view.height,
+                                    6f * density
+                                )
+                            }
+                        }
+                    holder.image.clipToOutline = true
                 } else {
                     holder.image.visibility = View.GONE
                 }
             } else {
                 holder.image.visibility = View.GONE
             }
+            val photoShown = holder.image.visibility == View.VISIBLE
+
+            // Voice note: play button, waveform bars, duration,
+            // sender avatar — the WhatsApp voice bubble shape.
+            val isVoice = message.kind == MsgKind.VOICE && !message.deleted
+            if (isVoice) {
+                holder.voiceRow.visibility = View.VISIBLE
+                val playing = playingUid == message.uid
+                holder.voicePlay.text = if (playing) "❚❚" else "▶"
+                holder.voicePlay.setTextColor(
+                    ContextCompat.getColor(ctx, R.color.ios_blue)
+                )
+                holder.voicePlay.background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(
+                        when {
+                            message.outgoing && dark -> 0xFF025144.toInt()
+                            message.outgoing -> 0xFFC7E8C0.toInt()
+                            dark -> 0xFF2A3942.toInt()
+                            else -> 0xFFF0F2F5.toInt()
+                        }
+                    )
+                }
+                holder.voiceWave.text = waveform(message.uid)
+                holder.voiceWave.setTextColor(
+                    if (playing) {
+                        ContextCompat.getColor(ctx, R.color.ios_blue)
+                    } else {
+                        ContextCompat.getColor(
+                            ctx, R.color.ios_tertiary_label
+                        )
+                    }
+                )
+                val progress = if (extra.has("receiving")) {
+                    " · " + ctx.getString(
+                        R.string.media_receiving,
+                        extra.optInt("receiving", 0),
+                        extra.optInt("total", 0)
+                    )
+                } else ""
+                holder.voiceDuration.text =
+                    MediaTools.formatDuration(
+                        extra.optLong("durationMs", 0L)
+                    ) + progress
+                val avatarName = when {
+                    message.outgoing -> ctx.getString(R.string.you)
+                    message.senderName.isNotBlank() -> message.senderName
+                    else -> "?"
+                }
+                Avatar.bind(
+                    holder.voiceAvatar, avatarName,
+                    message.senderId.ifBlank { message.uid }
+                )
+            } else {
+                holder.voiceRow.visibility = View.GONE
+            }
+
             val richText = when {
                 message.deleted -> ctx.getString(R.string.deleted_message)
                 message.kind == MsgKind.STICKER -> message.text
@@ -2521,21 +3014,12 @@ class ChatActivity : SecureActivity() {
                     } else ""
                     listOf(caption, progress)
                         .filter { it.isNotEmpty() }.joinToString("\n")
-                        .ifEmpty { ctx.getString(R.string.photo_label) }
+                        .ifEmpty {
+                            if (photoShown) ""
+                            else ctx.getString(R.string.photo_label)
+                        }
                 }
-                message.kind == MsgKind.VOICE -> {
-                    val progress = if (extra.has("receiving")) {
-                        " · " + ctx.getString(
-                            R.string.media_receiving,
-                            extra.optInt("receiving", 0),
-                            extra.optInt("total", 0)
-                        )
-                    } else ""
-                    "▶ " + ctx.getString(R.string.voice_label) + " " +
-                        MediaTools.formatDuration(
-                            extra.optLong("durationMs", 0L)
-                        ) + progress
-                }
+                message.kind == MsgKind.VOICE -> ""
                 message.kind == MsgKind.LOCATION ->
                     "📍 " + message.text + "\n" + ctx.getString(
                         R.string.location_coordinates,
@@ -2588,104 +3072,129 @@ class ChatActivity : SecureActivity() {
                     } else ""
                     "🆘 " + message.text + locationLine
                 }
-                message.edited -> message.text +
-                    ctx.getString(R.string.edited_suffix)
                 else -> message.text
             }
+            val isSticker = message.kind == MsgKind.STICKER &&
+                !message.deleted
             holder.text.text = richText +
                 if (message.starred && !message.deleted) " ★" else ""
-            holder.text.textSize =
-                if (message.kind == MsgKind.STICKER && !message.deleted) {
-                    64f
-                } else {
-                    17f
-                }
+            holder.text.visibility =
+                if (richText.isEmpty()) View.GONE else View.VISIBLE
+            holder.text.textSize = if (isSticker) 64f else 16.5f
             holder.text.setTypeface(
                 null,
                 if (message.deleted) Typeface.ITALIC else Typeface.NORMAL
             )
-            if (message.kind == MsgKind.STICKER && !message.deleted) {
-                holder.text.background = null
-                holder.text.elevation = 0f
-            } else {
-                holder.text.elevation = 1f * density
-                holder.text.background = bubbleBackground(
-                    ctx, message.outgoing, lastInGroup
-                )
-            }
             holder.text.setTextColor(
                 when {
                     message.kind == MsgKind.SOS && !message.deleted ->
                         ContextCompat.getColor(ctx, R.color.ios_red)
-                    message.outgoing && !message.deleted -> ContextCompat.getColor(ctx, R.color.ios_label)
-                    else -> ContextCompat.getColor(
-                        ctx, R.color.ios_bubble_in_text
-                    )
+                    else -> ContextCompat.getColor(ctx, R.color.ios_label)
                 }
             )
-            val maxWidth = (holder.itemView.resources.displayMetrics.widthPixels * 0.78f).toInt()
-            holder.text.maxWidth = maxWidth
-            holder.quote.maxWidth = maxWidth
+            val maxWidth = (holder.itemView.resources
+                .displayMetrics.widthPixels * 0.78f).toInt()
+            holder.text.maxWidth = maxWidth - dp(18f)
+            holder.quote.maxWidth = maxWidth - dp(30f)
 
-            // Reactions from both sides.
+            // Bubble padding reserves room for the in-bubble meta:
+            // beside short text, on its own line otherwise, and
+            // overlaid on a caption-less photo.
+            val photoOverlay = photoShown && richText.isEmpty() &&
+                !showQuote && !showSender
+            val metaBesideText = !photoOverlay && !photoShown &&
+                !isVoice && !message.edited &&
+                !showQuote && !showSender &&
+                richText.isNotEmpty() && !richText.contains('\n') &&
+                richText.length <= 30
+            if (isSticker) {
+                holder.text.setPadding(0, 0, 0, 0)
+                holder.bubble.background = null
+                holder.bubble.elevation = 0f
+                holder.bubble.setPadding(0, 0, 0, dp(20f))
+            } else {
+                holder.bubble.elevation = 1f * density
+                holder.bubble.background = bubbleBackground(
+                    ctx, message.outgoing, firstInGroup
+                )
+                val pad = if (photoShown) dp(3f) else dp(9f)
+                holder.bubble.setPadding(
+                    pad, if (photoShown && !showSender && !showQuote) {
+                        dp(3f)
+                    } else {
+                        dp(6f)
+                    },
+                    if (metaBesideText) dp(9f) else pad,
+                    when {
+                        photoOverlay -> dp(3f)
+                        metaBesideText -> dp(6f)
+                        else -> dp(20f)
+                    }
+                )
+                if (metaBesideText) {
+                    // Reserve the meta's width at the text's end so
+                    // time + ticks sit on the same line, WhatsApp
+                    // style, instead of overlapping the words.
+                    holder.text.setPadding(
+                        0, 0, dp(if (message.outgoing) 76f else 58f), 0
+                    )
+                } else {
+                    holder.text.setPadding(0, 0, 0, 0)
+                }
+            }
+            if (photoShown && richText.isNotEmpty()) {
+                holder.text.setPadding(dp(6f), dp(5f), dp(6f), 0)
+            }
+
+            // Time + ticks inside the bubble, on every message.
+            bindMeta(holder, message, photoOverlay, dark)
+
+            // Reactions overlap the bubble's bottom edge.
             val reactions = listOf(message.reactionMine, message.reactionTheirs)
                 .filter { it.isNotBlank() }
             if (reactions.isNotEmpty() && !message.deleted) {
                 holder.reaction.visibility = View.VISIBLE
                 holder.reaction.text = reactions.joinToString(" ")
+                holder.reaction.background = flatChip(
+                    ctx,
+                    if (dark) 0xFF1F2C34.toInt() else 0xFFFFFFFF.toInt(),
+                    999f
+                )
+                val lp = holder.reaction.layoutParams
+                    as FrameLayout.LayoutParams
+                lp.gravity = Gravity.BOTTOM or
+                    if (message.outgoing) Gravity.END else Gravity.START
+                lp.marginStart = dp(10f)
+                lp.marginEnd = dp(10f)
+                holder.reaction.layoutParams = lp
+                holder.reaction.translationY = dp(11f).toFloat()
+                // Room below so the pill never covers the next bubble.
+                holder.row.setPadding(0, 0, 0, dp(13f))
             } else {
                 holder.reaction.visibility = View.GONE
+                holder.reaction.translationY = 0f
+                holder.row.setPadding(0, 0, 0, 0)
             }
 
-            // Delivery state under the last own message only (iMessage style).
-            val isScheduled = Scheduling.isPending(
-                message.scheduledAt, System.currentTimeMillis()
-            )
-            val isLastOwn = message.outgoing &&
-                messages.drop(position + 1).none { it.outgoing }
-            if ((isLastOwn || isScheduled) && !message.deleted) {
-                holder.status.visibility = View.VISIBLE
-                holder.status.text = when {
-                    isScheduled -> ctx.getString(
-                        R.string.scheduled_for,
-                        SimpleDateFormat(
-                            "MMM d, h:mm a", Settings.locale(ctx)
-                        ).format(Date(message.scheduledAt))
-                    )
-                    message.ackedBy.isNotEmpty() ->
-                        holder.itemView.context.getString(R.string.delivered_to, message.ackedBy.size)
-                    message.status == MsgStatus.WAITING -> holder.itemView.context.getString(R.string.waiting_deliver)
-                    message.status == MsgStatus.DELIVERED && message.relayHops > 0 ->
-                        holder.itemView.context.getString(
-                            R.string.delivered_relays, message.relayHops
-                        )
-                    message.status == MsgStatus.DELIVERED -> holder.itemView.context.getString(R.string.delivered)
-                    message.status == MsgStatus.READ -> holder.itemView.context.getString(R.string.read)
-                    else -> holder.itemView.context.getString(R.string.sent)
-                }
-            } else {
-                holder.status.visibility = View.GONE
-            }
-
-            Glass.pressable(holder.text, 0.97f)
-            holder.text.setOnLongClickListener {
-                Haptics.perform(holder.text, Haptics.Kind.LONG_PRESS)
+            val longPress = View.OnLongClickListener { view ->
+                Haptics.perform(view, Haptics.Kind.LONG_PRESS)
                 onLongPress(message)
                 true
             }
+            holder.bubble.setOnClickListener { onTap(message) }
             holder.text.setOnClickListener { onTap(message) }
+            holder.voiceRow.setOnClickListener { onTap(message) }
             holder.image.setOnClickListener { onTap(message) }
-            holder.image.setOnLongClickListener {
-                Haptics.perform(holder.image, Haptics.Kind.LONG_PRESS)
-                onLongPress(message)
-                true
-            }
+            holder.bubble.setOnLongClickListener(longPress)
+            holder.text.setOnLongClickListener(longPress)
+            holder.voiceRow.setOnLongClickListener(longPress)
+            holder.image.setOnLongClickListener(longPress)
+            holder.quoteBox.setOnLongClickListener(longPress)
+            holder.senderName.setOnLongClickListener(longPress)
             // Newest bubble rises in; already-seen ones stay put so
             // scrolling and refreshes never replay the animation.
             val isNew = seenUids.add(message.uid)
             if (isNew && position == messages.lastIndex && messages.size > 1) {
-                // Outgoing springs in from the right, incoming from
-                // the left — the direction the message traveled.
                 Glass.entrance(
                     holder.itemView,
                     fromX = if (message.outgoing) 42f * density
@@ -2704,6 +3213,111 @@ class ChatActivity : SecureActivity() {
             }
         }
 
+        /**
+         * "9:41 PM" plus, for my messages, the WhatsApp ticks:
+         * clock while waiting/scheduled, one grey tick sent, two
+         * grey ticks delivered (or acked by group members), two
+         * blue ticks read. Incoming messages show the time only.
+         */
+        private fun bindMeta(
+            holder: Holder, message: ChatMessage,
+            photoOverlay: Boolean, dark: Boolean
+        ) {
+            val ctx = holder.itemView.context
+            val density = ctx.resources.displayMetrics.density
+            val isScheduled = Scheduling.isPending(
+                message.scheduledAt, System.currentTimeMillis()
+            )
+            val shownAt = if (isScheduled) {
+                message.scheduledAt
+            } else {
+                message.timestamp
+            }
+            val time = SimpleDateFormat(
+                "h:mm a", Settings.locale(ctx)
+            ).format(Date(shownAt))
+            val editedPrefix = if (message.edited && !message.deleted) {
+                "edited "
+            } else {
+                ""
+            }
+            val ticks = when {
+                !message.outgoing || message.deleted -> ""
+                isScheduled ||
+                    message.status == MsgStatus.WAITING -> " ◷"
+                message.status == MsgStatus.READ -> " ✓✓"
+                message.status == MsgStatus.DELIVERED ||
+                    message.ackedBy.isNotEmpty() -> " ✓✓"
+                else -> " ✓"
+            }
+            val full = editedPrefix + time + ticks
+            val span = SpannableString(full)
+            if (ticks.isNotEmpty()) {
+                val tickColor = when {
+                    message.status == MsgStatus.READ && !isScheduled ->
+                        ContextCompat.getColor(ctx, R.color.wa_tick_read)
+                    photoOverlay -> Color.WHITE
+                    else -> ContextCompat.getColor(
+                        ctx, R.color.ios_secondary_label
+                    )
+                }
+                span.setSpan(
+                    ForegroundColorSpan(tickColor),
+                    full.length - ticks.trim().length, full.length,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                )
+            }
+            holder.status.text = span
+            holder.status.setTextColor(
+                if (photoOverlay) {
+                    Color.WHITE
+                } else {
+                    ContextCompat.getColor(
+                        ctx, R.color.ios_secondary_label
+                    )
+                }
+            )
+            holder.status.background = if (photoOverlay) {
+                flatChip(ctx, 0x66000000, 999f)
+            } else {
+                null
+            }
+            holder.status.setPadding(
+                if (photoOverlay) (7f * density).toInt() else 0,
+                if (photoOverlay) (2f * density).toInt() else 0,
+                if (photoOverlay) (7f * density).toInt() else 0,
+                if (photoOverlay) (2f * density).toInt() else 0
+            )
+            val lp = holder.status.layoutParams as FrameLayout.LayoutParams
+            lp.gravity = Gravity.BOTTOM or Gravity.END
+            lp.marginEnd = ((if (photoOverlay) 8f else 9f) * density).toInt()
+            lp.bottomMargin = ((if (photoOverlay) 8f else 4f) * density).toInt()
+            holder.status.layoutParams = lp
+        }
+
+        /** Deterministic waveform bars for a voice note. */
+        private fun waveform(uid: String): String {
+            val bars = charArrayOf('▁', '▂', '▃', '▄', '▅', '▆', '▇')
+            var seed = uid.hashCode()
+            return buildString {
+                repeat(20) {
+                    seed = seed * 31 + it * 7
+                    append(bars[Math.abs(seed) % bars.size])
+                }
+            }
+        }
+
+        private fun senderColor(key: String): Int {
+            val palette = intArrayOf(
+                0xFFE91E63.toInt(), 0xFF9C27B0.toInt(),
+                0xFF3F51B5.toInt(), 0xFF009688.toInt(),
+                0xFFFF5722.toInt(), 0xFF795548.toInt(),
+                0xFF607D8B.toInt(), 0xFFF44336.toInt(),
+                0xFF008069.toInt(), 0xFF7B1FA2.toInt()
+            )
+            return palette[Math.abs(key.hashCode()) % palette.size]
+        }
+
         private fun isSameDay(a: Long, b: Long): Boolean {
             val ca = Calendar.getInstance().apply { timeInMillis = a }
             val cb = Calendar.getInstance().apply { timeInMillis = b }
@@ -2711,39 +3325,170 @@ class ChatActivity : SecureActivity() {
                 ca.get(Calendar.DAY_OF_YEAR) == cb.get(Calendar.DAY_OF_YEAR)
         }
 
-        private fun formatTimeLabel(context: Context, timestamp: Long): String {
+        /** Date only: Today / Yesterday / weekday / calendar date. */
+        private fun formatDateLabel(context: Context, timestamp: Long): String {
             val locale = Settings.locale(context)
-            val timeFormat = SimpleDateFormat("h:mm a", locale)
             val now = System.currentTimeMillis()
             if (isSameDay(timestamp, now)) {
-                return context.getString(
-                    R.string.today_time, timeFormat.format(Date(timestamp))
-                )
+                // "Today %1$s" with no time gives the localized word.
+                return context.getString(R.string.today_time, "").trim()
+                    .ifBlank { "Today" }
             }
-            val yesterday = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
+            val yesterday = Calendar.getInstance().apply {
+                add(Calendar.DAY_OF_YEAR, -1)
+            }
             if (isSameDay(timestamp, yesterday.timeInMillis)) {
-                return context.getString(
-                    R.string.yesterday_time, timeFormat.format(Date(timestamp))
-                )
+                return context.getString(R.string.yesterday)
             }
-            val weekAgo = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -7) }
-            return if (timestamp > weekAgo.timeInMillis) {
-                SimpleDateFormat("EEE h:mm a", locale).format(Date(timestamp))
-            } else {
-                SimpleDateFormat("MMM d, h:mm a", locale).format(Date(timestamp))
+            val weekAgo = Calendar.getInstance().apply {
+                add(Calendar.DAY_OF_YEAR, -7)
+            }
+            val thisYear = Calendar.getInstance().get(Calendar.YEAR) ==
+                Calendar.getInstance().apply {
+                    timeInMillis = timestamp
+                }.get(Calendar.YEAR)
+            return when {
+                timestamp > weekAgo.timeInMillis ->
+                    SimpleDateFormat("EEEE", locale)
+                        .format(Date(timestamp))
+                thisYear -> SimpleDateFormat("MMM d", locale)
+                    .format(Date(timestamp))
+                else -> SimpleDateFormat("MMM d, yyyy", locale)
+                    .format(Date(timestamp))
             }
         }
 
+        class SecurityHolder(view: View, val chip: TextView) :
+            RecyclerView.ViewHolder(view)
+
         class Holder(view: View) : RecyclerView.ViewHolder(view) {
             val dateChip: TextView = view.findViewById(R.id.dateChip)
-            val senderName: TextView = view.findViewById(R.id.senderNameText)
             val row: LinearLayout = view.findViewById(R.id.messageRow)
+            val bubbleWrap: FrameLayout = view.findViewById(R.id.bubbleWrap)
+            val bubble: LinearLayout = view.findViewById(R.id.bubble)
+            val senderName: TextView = view.findViewById(R.id.senderNameText)
+            val quoteBox: LinearLayout = view.findViewById(R.id.quoteBox)
+            val quoteAccent: View = view.findViewById(R.id.quoteAccent)
             val quote: TextView = view.findViewById(R.id.quoteText)
             val image: ImageView = view.findViewById(R.id.messageImage)
+            val voiceRow: LinearLayout = view.findViewById(R.id.voiceRow)
+            val voicePlay: TextView = view.findViewById(R.id.voicePlay)
+            val voiceWave: TextView = view.findViewById(R.id.voiceWave)
+            val voiceDuration: TextView =
+                view.findViewById(R.id.voiceDuration)
+            val voiceAvatar: TextView = view.findViewById(R.id.voiceAvatar)
             val text: TextView = view.findViewById(R.id.messageText)
             val reaction: TextView = view.findViewById(R.id.reactionText)
             val status: TextView = view.findViewById(R.id.statusText)
         }
+
+        companion object {
+            private const val VIEW_SECURITY = 0
+            private const val VIEW_MESSAGE = 1
+        }
+    }
+
+    /**
+     * WhatsApp header/composer glyphs drawn in code (video camera,
+     * phone handset, paper plane) since no drawables may be added.
+     * Stroke icons inherit the ImageButton tint; the plane is
+     * filled white on the green send circle.
+     */
+    private class HeaderIconDrawable(
+        private val kind: Kind
+    ) : Drawable() {
+
+        enum class Kind { VIDEO, PHONE, SEND_PLANE }
+
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        private var alphaValue = 255
+        private var tintColor: Int? = null
+
+        override fun draw(canvas: Canvas) {
+            val b = bounds
+            if (b.isEmpty) return
+            val w = b.width().toFloat()
+            val h = b.height().toFloat()
+            paint.alpha = alphaValue
+            tintColor?.let { paint.color = it }
+            paint.strokeWidth = w * 0.085f
+            when (kind) {
+                Kind.VIDEO -> {
+                    paint.style = Paint.Style.STROKE
+                    val body = RectF(
+                        b.left + w * 0.06f, b.top + h * 0.28f,
+                        b.left + w * 0.62f, b.top + h * 0.72f
+                    )
+                    canvas.drawRoundRect(body, w * 0.10f, w * 0.10f, paint)
+                    val wedge = Path().apply {
+                        moveTo(b.left + w * 0.62f, b.top + h * 0.44f)
+                        lineTo(b.left + w * 0.94f, b.top + h * 0.30f)
+                        lineTo(b.left + w * 0.94f, b.top + h * 0.70f)
+                        lineTo(b.left + w * 0.62f, b.top + h * 0.56f)
+                    }
+                    canvas.drawPath(wedge, paint)
+                }
+                Kind.PHONE -> {
+                    paint.style = Paint.Style.STROKE
+                    val handset = Path().apply {
+                        moveTo(b.left + w * 0.30f, b.top + h * 0.14f)
+                        cubicTo(
+                            b.left + w * 0.14f, b.top + h * 0.30f,
+                            b.left + w * 0.20f, b.top + h * 0.52f,
+                            b.left + w * 0.36f, b.top + h * 0.68f
+                        )
+                        cubicTo(
+                            b.left + w * 0.52f, b.top + h * 0.84f,
+                            b.left + w * 0.74f, b.top + h * 0.90f,
+                            b.left + w * 0.88f, b.top + h * 0.82f
+                        )
+                    }
+                    canvas.drawPath(handset, paint)
+                    // Earpiece / mouthpiece caps.
+                    canvas.drawLine(
+                        b.left + w * 0.20f, b.top + h * 0.22f,
+                        b.left + w * 0.38f, b.top + h * 0.14f, paint
+                    )
+                    canvas.drawLine(
+                        b.left + w * 0.74f, b.top + h * 0.74f,
+                        b.left + w * 0.90f, b.top + h * 0.86f, paint
+                    )
+                }
+                Kind.SEND_PLANE -> {
+                    paint.style = Paint.Style.FILL
+                    val plane = Path().apply {
+                        moveTo(b.left + w * 0.08f, b.top + h * 0.52f)
+                        lineTo(b.left + w * 0.94f, b.top + h * 0.10f)
+                        lineTo(b.left + w * 0.62f, b.top + h * 0.94f)
+                        lineTo(b.left + w * 0.46f, b.top + h * 0.64f)
+                        close()
+                    }
+                    canvas.drawPath(plane, paint)
+                }
+            }
+        }
+
+        override fun setAlpha(alpha: Int) {
+            alphaValue = alpha
+            invalidateSelf()
+        }
+
+        override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) {
+            paint.colorFilter = colorFilter
+            invalidateSelf()
+        }
+
+        override fun setTint(tintColor: Int) {
+            this.tintColor = tintColor
+            invalidateSelf()
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
     }
 
     companion object {

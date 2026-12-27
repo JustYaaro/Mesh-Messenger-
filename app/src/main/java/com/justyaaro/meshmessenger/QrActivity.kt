@@ -1,11 +1,18 @@
 package com.justyaaro.meshmessenger
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.hardware.Camera
 import android.net.Uri
 import android.os.Bundle
@@ -17,6 +24,7 @@ import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.ContextCompat
@@ -30,11 +38,17 @@ import com.google.zxing.qrcode.QRCodeWriter
 import java.net.URLEncoder
 
 /**
- * QR add: show my QR (Mesh ID + display name + public key, so encryption
- * works immediately) or scan someone else's with the camera.
+ * WhatsApp iOS QR screen: one segmented control, "My code | Scan code".
+ *
+ * My code is a flat card on the grouped background — avatar, name and
+ * Mesh ID on top, the QR (Mesh ID + name + public key, so encryption
+ * works immediately) below, Share pill underneath. Scan code is the
+ * camera with a corner-bracket frame, flash toggle and close; the
+ * segmented control stays on top so you can switch back. Camera
+ * permission is requested only when the scan pane is opened, and the
+ * camera runs only while that pane is visible.
  *
  * QR content: mesh://add/<ID>?name=<urlencoded>&key=<urlencoded base64>
- * Camera permission is requested only when scanning.
  */
 class QrActivity : SecureActivity(), SurfaceHolder.Callback, Camera.PreviewCallback {
 
@@ -42,6 +56,8 @@ class QrActivity : SecureActivity(), SurfaceHolder.Callback, Camera.PreviewCallb
     private var scanning = false
     private var handled = false
     private var torchOn = false
+    private var surfaceReady = false
+    private var scanVisible = false
     private val reader = MultiFormatReader().apply {
         setHints(
             mapOf(
@@ -51,17 +67,175 @@ class QrActivity : SecureActivity(), SurfaceHolder.Callback, Camera.PreviewCallb
         )
     }
 
+    private lateinit var myPane: View
+    private lateinit var scanPane: View
+    private lateinit var segmentMy: TextView
+    private lateinit var segmentScan: TextView
+    private lateinit var segmented: LinearLayout
+    private lateinit var closeButton: ImageView
+    private lateinit var flashButton: ImageView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        Glass.applyAurora(this)
-        val scanMode = intent.getBooleanExtra(EXTRA_SCAN, false)
-        if (scanMode) showScanner() else showMyQr()
+
+        val root = FrameLayout(this).apply {
+            setBackgroundColor(
+                ContextCompat.getColor(this@QrActivity, R.color.ios_grouped_bg)
+            )
+        }
+        myPane = buildMyPane()
+        scanPane = buildScanPane()
+        root.addView(myPane)
+        root.addView(scanPane)
+        root.addView(buildTopBar())
+        setContentView(root)
+
+        showPane(intent.getBooleanExtra(EXTRA_SCAN, false))
+    }
+
+    // ------------------------------------------------------------ top bar
+
+    private fun buildTopBar(): View {
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(12), dp(16), dp(8))
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP
+            )
+        }
+        closeButton = circleButton(R.drawable.ic_close, R.string.close) { finish() }
+        bar.addView(closeButton)
+
+        segmented = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(2), dp(2), dp(2), dp(2))
+            layoutParams = LinearLayout.LayoutParams(
+                0, dp(36), 1f
+            ).apply {
+                marginStart = dp(12)
+                marginEnd = dp(12)
+            }
+        }
+        segmentMy = segment(R.string.qr_my_code) { showPane(false) }
+        segmentScan = segment(R.string.qr_scan_code) { showPane(true) }
+        segmented.addView(segmentMy)
+        segmented.addView(segmentScan)
+        bar.addView(segmented)
+
+        flashButton = circleButton(R.drawable.ic_flash, R.string.flash_toggle) {
+            toggleTorch()
+        }
+        bar.addView(flashButton)
+        return bar
+    }
+
+    private fun segment(labelRes: Int, onClick: () -> Unit): TextView =
+        TextView(this).apply {
+            text = getString(labelRes)
+            textSize = 14f
+            gravity = Gravity.CENTER
+            isClickable = true
+            isFocusable = true
+            layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.MATCH_PARENT, 1f
+            )
+            Glass.pressable(this, 0.97f)
+            setOnClickListener {
+                Haptics.perform(this, Haptics.Kind.TAB)
+                onClick()
+            }
+        }
+
+    private fun circleButton(
+        iconRes: Int, descRes: Int, onClick: () -> Unit
+    ): ImageView = ImageView(this).apply {
+        layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
+        setPadding(dp(9), dp(9), dp(9), dp(9))
+        setImageResource(iconRes)
+        contentDescription = getString(descRes)
+        isClickable = true
+        isFocusable = true
+        Glass.pressable(this, 0.94f)
+        setOnClickListener { onClick() }
+    }
+
+    private fun circleBg(color: Int): GradientDrawable =
+        GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(color)
+        }
+
+    /** Restyle the top bar for the grouped page or the camera. */
+    private fun styleTopBar() {
+        val label = ContextCompat.getColor(this, R.color.ios_label)
+        val secondary = ContextCompat.getColor(this, R.color.ios_secondary_label)
+        if (scanVisible) {
+            segmented.background = GradientDrawable().apply {
+                cornerRadius = dp(9).toFloat()
+                setColor(0x66000000)
+            }
+            segmentMy.background = null
+            segmentScan.background = GradientDrawable().apply {
+                cornerRadius = dp(7).toFloat()
+                setColor(Color.WHITE)
+            }
+            segmentMy.setTextColor(Color.WHITE)
+            segmentMy.setTypeface(null, Typeface.NORMAL)
+            segmentScan.setTextColor(Color.BLACK)
+            segmentScan.setTypeface(null, Typeface.BOLD)
+            closeButton.background = circleBg(0x66000000)
+            closeButton.setColorFilter(Color.WHITE)
+            flashButton.visibility = View.VISIBLE
+            flashButton.background = circleBg(
+                if (torchOn) {
+                    ContextCompat.getColor(this, R.color.wa_primary)
+                } else {
+                    0x66000000
+                }
+            )
+            flashButton.setColorFilter(Color.WHITE)
+        } else {
+            segmented.setBackgroundResource(R.drawable.bg_wa_segmented)
+            segmentMy.setBackgroundResource(R.drawable.bg_wa_segment_selected)
+            segmentScan.background = null
+            segmentMy.setTextColor(label)
+            segmentMy.setTypeface(null, Typeface.BOLD)
+            segmentScan.setTextColor(secondary)
+            segmentScan.setTypeface(null, Typeface.NORMAL)
+            closeButton.background = circleBg(
+                ContextCompat.getColor(this, R.color.surface_chip)
+            )
+            closeButton.setColorFilter(label)
+            flashButton.visibility = View.INVISIBLE
+        }
+    }
+
+    private fun showPane(scan: Boolean) {
+        scanVisible = scan
+        myPane.visibility = if (scan) View.GONE else View.VISIBLE
+        scanPane.visibility = if (scan) View.VISIBLE else View.GONE
+        styleTopBar()
+        if (scan) {
+            handled = false
+            if (ContextCompat.checkSelfPermission(
+                    this, Manifest.permission.CAMERA
+                ) != PackageManager.PERMISSION_GRANTED
+            ) {
+                requestPermissions(arrayOf(Manifest.permission.CAMERA), REQ_CAMERA)
+            } else {
+                startCamera()
+            }
+        } else {
+            stopCamera()
+        }
     }
 
     // -------------------------------------------------------------- my QR
 
-    private fun showMyQr() {
+    private fun buildMyPane(): View {
         val myId = Identity.myId(this)
         val name = Identity.myName(this)
         val key = Crypto.myPublicKeyB64(this)
@@ -69,95 +243,124 @@ class QrActivity : SecureActivity(), SurfaceHolder.Callback, Camera.PreviewCallb
             "?name=" + URLEncoder.encode(name, "UTF-8") +
             "&key=" + URLEncoder.encode(key, "UTF-8")
 
-        val root = LinearLayout(this).apply {
+        val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(24), dp(24), dp(24), dp(24))
-            setBackgroundColor(Color.TRANSPARENT)
+            setPadding(dp(16), dp(64), dp(16), dp(28))
         }
-        root.addView(TextView(this).apply {
-            text = getString(R.string.my_qr_title)
-            textSize = 28f
-            setTypeface(null, android.graphics.Typeface.BOLD)
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundResource(R.drawable.bg_id_card)
+            setPadding(dp(20), dp(18), dp(20), dp(20))
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(TextView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(56), dp(56))
+            gravity = Gravity.CENTER
+            textSize = 24f
+            setTypeface(null, Typeface.BOLD)
+            Avatar.bind(this, name.ifBlank { "?" }, myId)
+        })
+        val names = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+            ).apply { marginStart = dp(14) }
+        }
+        names.addView(TextView(this).apply {
+            text = name.ifBlank { getString(R.string.app_name) }
+            textSize = 20f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setTypeface(null, Typeface.BOLD)
             setTextColor(ContextCompat.getColor(this@QrActivity, R.color.ios_label))
         })
-        root.addView(TextView(this).apply {
-            text = getString(R.string.my_qr_desc)
+        names.addView(TextView(this).apply {
+            text = Identity.format(myId)
             textSize = 15f
-            gravity = Gravity.CENTER
-            setPadding(0, dp(10), 0, dp(20))
+            typeface = Typeface.MONOSPACE
             setTextColor(
                 ContextCompat.getColor(this@QrActivity, R.color.ios_secondary_label)
             )
+            isClickable = true
+            setOnClickListener {
+                val clipboard =
+                    getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(
+                    ClipData.newPlainText("Mesh Messenger ID", Identity.format(myId))
+                )
+                Toast.makeText(this@QrActivity, R.string.id_copied, Toast.LENGTH_SHORT)
+                    .show()
+            }
         })
-        val qrBitmap = encodeQr(content, dp(280))
-        val qrCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setBackgroundResource(R.drawable.bg_id_card)
-            elevation = dp(2).toFloat()
-            setPadding(dp(18), dp(18), dp(18), dp(18))
-        }
-        qrCard.addView(ImageView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(280), dp(280))
-            setImageBitmap(qrBitmap)
+        header.addView(names)
+        card.addView(header)
+        card.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(1)
+            ).apply {
+                topMargin = dp(16)
+                bottomMargin = dp(16)
+            }
+            setBackgroundResource(R.drawable.bg_hairline)
+        })
+
+        val screenDp = (resources.displayMetrics.widthPixels /
+            resources.displayMetrics.density).toInt()
+        val qrDp = minOf(280, screenDp - 72).coerceAtLeast(180)
+        card.addView(ImageView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(qrDp), dp(qrDp)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+            }
+            setImageBitmap(encodeQr(content, dp(qrDp)))
             // Solid white behind the QR itself — scannability first.
             setBackgroundColor(Color.WHITE)
-            setPadding(dp(12), dp(12), dp(12), dp(12))
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            contentDescription = getString(R.string.my_qr_code)
         })
-        root.addView(qrCard)
-        root.addView(TextView(this).apply {
-            text = name.ifBlank { "Mesh Messenger" }
-            textSize = 20f
-            setTypeface(null, android.graphics.Typeface.BOLD)
-            setPadding(0, dp(18), 0, dp(2))
-            setTextColor(ContextCompat.getColor(this@QrActivity, R.color.ios_label))
-        })
-        root.addView(TextView(this).apply {
-            text = Identity.format(myId)
-            textSize = 17f
-            typeface = android.graphics.Typeface.MONOSPACE
+        card.addView(TextView(this).apply {
+            text = getString(R.string.my_qr_desc)
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setLineSpacing(0f, 1.3f)
+            setPadding(dp(4), dp(16), dp(4), 0)
             setTextColor(
                 ContextCompat.getColor(this@QrActivity, R.color.ios_secondary_label)
             )
         })
-        root.addView(Button(this).apply {
-            text = getString(R.string.scan_friend_qr)
+        column.addView(card)
+
+        column.addView(Button(this).apply {
+            text = getString(R.string.share)
             setAllCaps(false)
             textSize = 17f
-            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTypeface(null, Typeface.BOLD)
             setTextColor(Color.WHITE)
             setBackgroundResource(R.drawable.bg_primary_button)
             stateListAnimator = null
-            elevation = dp(2).toFloat()
-            Glass.pressable(this, 0.97f)
+            elevation = 0f
+            val icon = ContextCompat.getDrawable(this@QrActivity, R.drawable.ic_share)
+                ?.mutate()
+            icon?.setTint(Color.WHITE)
+            icon?.setBounds(0, 0, dp(20), dp(20))
+            setCompoundDrawables(icon, null, null, null)
+            compoundDrawablePadding = dp(8)
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(56)
-            ).apply { topMargin = dp(28) }
-            setOnClickListener {
-                startActivity(
-                    Intent(this@QrActivity, QrActivity::class.java)
-                        .putExtra(EXTRA_SCAN, true)
-                )
-            }
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(50)
+            ).apply { topMargin = dp(16) }
+            Glass.pressable(this, 0.97f)
+            setOnClickListener { InviteShare.shareMyId(this@QrActivity) }
         })
-        root.addView(Button(this).apply {
-            text = getString(R.string.close)
-            setAllCaps(false)
-            textSize = 17f
-            setTextColor(
-                ContextCompat.getColor(this@QrActivity, R.color.ios_blue)
+
+        return ScrollView(this).apply {
+            setBackgroundColor(
+                ContextCompat.getColor(this@QrActivity, R.color.ios_grouped_bg)
             )
-            setBackgroundResource(R.drawable.bg_glass_button)
-            stateListAnimator = null
-            elevation = dp(1).toFloat()
-            Glass.pressable(this, 0.97f)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(56)
-            ).apply { topMargin = dp(10) }
-            setOnClickListener { finish() }
-        })
-        setContentView(root)
+            addView(column)
+        }
     }
 
     private fun encodeQr(content: String, size: Int): Bitmap {
@@ -173,13 +376,10 @@ class QrActivity : SecureActivity(), SurfaceHolder.Callback, Camera.PreviewCallb
 
     // ------------------------------------------------------------- scanner
 
-    private fun showScanner() {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) !=
-            PackageManager.PERMISSION_GRANTED
-        ) {
-            requestPermissions(arrayOf(Manifest.permission.CAMERA), REQ_CAMERA)
+    private fun buildScanPane(): View {
+        val frame = FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
         }
-        val frame = FrameLayout(this)
         val preview = SurfaceView(this)
         preview.holder.addCallback(this)
         frame.addView(
@@ -189,76 +389,55 @@ class QrActivity : SecureActivity(), SurfaceHolder.Callback, Camera.PreviewCallb
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
         )
-        val hint = TextView(this).apply {
-            text = getString(R.string.scan_hint)
-            textSize = 17f
-            setTypeface(null, android.graphics.Typeface.BOLD)
-            setTextColor(Color.WHITE)
-            setBackgroundResource(R.drawable.bg_glass_dark_chip)
-            elevation = dp(2).toFloat()
-            gravity = Gravity.CENTER
-            setPadding(dp(20), dp(12), dp(20), dp(12))
-        }
         frame.addView(
-            hint,
+            ScannerOverlayView(this),
             FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            ).apply { topMargin = dp(28) }
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
         )
-        val torch = Button(this).apply {
-            text = getString(R.string.torch)
-            setAllCaps(false)
-            textSize = 17f
-            setTextColor(Color.WHITE)
-            setBackgroundResource(R.drawable.bg_glass_dark_chip)
-            stateListAnimator = null
-            elevation = dp(2).toFloat()
-            setPadding(dp(28), dp(12), dp(28), dp(12))
-            Glass.pressable(this, 0.94f)
-            setOnClickListener { toggleTorch() }
-        }
         frame.addView(
-            torch,
+            TextView(this).apply {
+                text = getString(R.string.scan_hint)
+                textSize = 15f
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER
+                setBackgroundResource(R.drawable.bg_glass_dark_chip)
+                setPadding(dp(18), dp(10), dp(18), dp(10))
+            },
             FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-            ).apply { bottomMargin = dp(28) }
+            ).apply {
+                bottomMargin = dp(36)
+                marginStart = dp(24)
+                marginEnd = dp(24)
+            }
         )
-        setContentView(frame)
+        return frame
     }
 
     override fun onRequestPermissionsResult(
         requestCode: Int, permissions: Array<out String>, grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == REQ_CAMERA &&
-            grantResults.firstOrNull() != PackageManager.PERMISSION_GRANTED
-        ) {
+        if (requestCode != REQ_CAMERA) return
+        if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+            if (scanVisible) startCamera()
+        } else {
             Toast.makeText(
                 this,
                 R.string.camera_permission_needed,
                 Toast.LENGTH_LONG
             ).show()
-            finish()
+            showPane(false)
         }
     }
 
-    @Suppress("DEPRECATION")
     override fun surfaceCreated(holder: SurfaceHolder) {
-        try {
-            camera = Camera.open()
-            camera?.setPreviewDisplay(holder)
-            camera?.setDisplayOrientation(90)
-            camera?.setPreviewCallback(this)
-            camera?.startPreview()
-            scanning = true
-        } catch (e: Exception) {
-            Toast.makeText(this, R.string.camera_open_failed, Toast.LENGTH_LONG).show()
-            finish()
-        }
+        surfaceReady = true
+        if (scanVisible) startCamera()
     }
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
@@ -266,12 +445,42 @@ class QrActivity : SecureActivity(), SurfaceHolder.Callback, Camera.PreviewCallb
     }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
+        surfaceReady = false
         stopCamera()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (scanVisible) startCamera()
     }
 
     override fun onPause() {
         stopCamera()
         super.onPause()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun startCamera() {
+        if (camera != null || !surfaceReady) return
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        try {
+            val preview = (scanPane as FrameLayout).getChildAt(0) as SurfaceView
+            camera = Camera.open()
+            camera?.setPreviewDisplay(preview.holder)
+            camera?.setDisplayOrientation(90)
+            camera?.setPreviewCallback(this)
+            camera?.startPreview()
+            scanning = true
+            if (torchOn) applyTorch()
+        } catch (e: Exception) {
+            stopCamera()
+            Toast.makeText(this, R.string.camera_open_failed, Toast.LENGTH_LONG).show()
+            showPane(false)
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -287,20 +496,36 @@ class QrActivity : SecureActivity(), SurfaceHolder.Callback, Camera.PreviewCallb
         camera = null
     }
 
-    @Suppress("DEPRECATION")
     private fun toggleTorch() {
-        val cam = camera ?: return
-        try {
-            val params = cam.parameters
+        if (camera == null) {
+            Toast.makeText(this, R.string.torch_unavailable, Toast.LENGTH_SHORT).show()
+            return
+        }
+        torchOn = !torchOn
+        if (!applyTorch()) {
             torchOn = !torchOn
-            params.flashMode = if (torchOn) {
+            Toast.makeText(this, R.string.torch_unavailable, Toast.LENGTH_SHORT).show()
+        }
+        styleTopBar()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun applyTorch(): Boolean {
+        val cam = camera ?: return false
+        return try {
+            val params = cam.parameters
+            val modes = params.supportedFlashModes
+            val wanted = if (torchOn) {
                 Camera.Parameters.FLASH_MODE_TORCH
             } else {
                 Camera.Parameters.FLASH_MODE_OFF
             }
+            if (modes != null && wanted !in modes) return false
+            params.flashMode = wanted
             cam.parameters = params
+            true
         } catch (e: Exception) {
-            Toast.makeText(this, R.string.torch_unavailable, Toast.LENGTH_SHORT).show()
+            false
         }
     }
 
@@ -387,5 +612,65 @@ class QrActivity : SecureActivity(), SurfaceHolder.Callback, Camera.PreviewCallb
     companion object {
         const val EXTRA_SCAN = "scan"
         private const val REQ_CAMERA = 41
+    }
+}
+
+/**
+ * Scanner overlay: dims everything outside the scan square and draws
+ * the WhatsApp white corner brackets around it.
+ */
+class ScannerOverlayView(context: Context) : View(context) {
+
+    private val dimPaint = Paint().apply { color = 0x80000000.toInt() }
+    private val cornerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+        val density = resources.displayMetrics.density
+        val side = minOf(w, h) * 0.72f
+        val left = (w - side) / 2f
+        val top = h * 0.46f - side / 2f
+        val right = left + side
+        val bottom = top + side
+        val frame = RectF(left, top, right, bottom)
+
+        // Dim outside the frame.
+        canvas.drawRect(0f, 0f, w, frame.top, dimPaint)
+        canvas.drawRect(0f, frame.bottom, w, h, dimPaint)
+        canvas.drawRect(0f, frame.top, frame.left, frame.bottom, dimPaint)
+        canvas.drawRect(frame.right, frame.top, w, frame.bottom, dimPaint)
+
+        // Corner brackets.
+        cornerPaint.strokeWidth = 4f * density
+        val len = 36f * density
+        val r = 14f * density
+        // Top-left
+        canvas.drawLine(left, top + len, left, top + r, cornerPaint)
+        canvas.drawArc(RectF(left, top, left + 2 * r, top + 2 * r), 180f, 90f, false, cornerPaint)
+        canvas.drawLine(left + r, top, left + len, top, cornerPaint)
+        // Top-right
+        canvas.drawLine(right - len, top, right - r, top, cornerPaint)
+        canvas.drawArc(RectF(right - 2 * r, top, right, top + 2 * r), 270f, 90f, false, cornerPaint)
+        canvas.drawLine(right, top + r, right, top + len, cornerPaint)
+        // Bottom-right
+        canvas.drawLine(right, bottom - len, right, bottom - r, cornerPaint)
+        canvas.drawArc(
+            RectF(right - 2 * r, bottom - 2 * r, right, bottom), 0f, 90f, false, cornerPaint
+        )
+        canvas.drawLine(right - r, bottom, right - len, bottom, cornerPaint)
+        // Bottom-left
+        canvas.drawLine(left + len, bottom, left + r, bottom, cornerPaint)
+        canvas.drawArc(
+            RectF(left, bottom - 2 * r, left + 2 * r, bottom), 90f, 90f, false, cornerPaint
+        )
+        canvas.drawLine(left, bottom - r, left, bottom - len, cornerPaint)
     }
 }

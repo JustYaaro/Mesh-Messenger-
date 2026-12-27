@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Switch track: solid blue when on, flat fill when off. -->
+<!-- iOS switch track: bright green when on, visible gray when off. -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:state_checked="true" android:color="@color/ios_blue" />
-    <item android:color="@color/ios_fill" />
+    <item android:state_checked="true" android:color="@color/wa_switch_on" />
+    <item android:color="@color/wa_switch_off" />
 </selector>

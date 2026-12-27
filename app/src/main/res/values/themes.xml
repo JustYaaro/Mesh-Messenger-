@@ -1,31 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.MeshMessenger" parent="Theme.Material3.DayNight.NoActionBar">
-        <item name="colorPrimary">@color/ios_blue</item>
+        <item name="colorPrimary">@color/wa_primary</item>
         <item name="colorOnPrimary">#FFFFFF</item>
-        <item name="android:windowBackground">@color/ios_bg</item>
+        <item name="android:windowBackground">@color/ios_grouped_bg</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
         <item name="android:fontFamily">sans-serif</item>
         <item name="alertDialogTheme">@style/Theme.MeshMessenger.AlertDialog</item>
-        <item name="colorControlActivated">@color/ios_blue</item>
+        <item name="colorControlActivated">@color/wa_primary</item>
         <item name="colorControlHighlight">@color/surface_pressed</item>
-        <item name="android:colorEdgeEffect">@color/ios_blue</item>
+        <item name="android:colorEdgeEffect">@color/wa_primary</item>
         <item name="switchStyle">@style/Widget.Mesh.Switch</item>
     </style>
 
-    <!-- Glass sheet: translucent rounded material, dimmed backdrop,
-         springy slide-up. Content paints on top of the glass. -->
+    <!-- WhatsApp iOS alert: solid 14dp card, dimmed backdrop, fade/settle.
+         Buttons are teal 17sp on flat pressed rows (see button style). -->
     <style name="Theme.MeshMessenger.AlertDialog"
         parent="Theme.AppCompat.DayNight.Dialog.Alert">
         <item name="colorAccent">@color/ios_blue</item>
-        <item name="android:windowBackground">@drawable/bg_sheet</item>
+        <item name="android:windowBackground">@drawable/bg_wa_alert</item>
         <item name="android:windowIsTranslucent">true</item>
         <item name="android:backgroundDimEnabled">true</item>
-        <item name="android:backgroundDimAmount">0.34</item>
-        <item name="android:windowAnimationStyle">@style/Animation.MeshSheet</item>
+        <item name="android:backgroundDimAmount">0.4</item>
+        <item name="android:windowAnimationStyle">@style/Animation.MeshAlert</item>
         <item name="android:textColorPrimary">@color/ios_label</item>
         <item name="android:textColorSecondary">@color/ios_secondary_label</item>
         <item name="buttonBarButtonStyle">@style/Widget.MeshSheet.Button</item>
@@ -33,13 +33,33 @@
         <item name="android:listSelector">@drawable/bg_glass_list_selector</item>
         <item name="android:listDivider">@drawable/bg_hairline</item>
         <item name="android:textColorHint">@color/ios_secondary_label</item>
+        <item name="colorControlActivated">@color/wa_primary</item>
+        <item name="switchStyle">@style/Widget.Mesh.Switch</item>
+    </style>
+
+    <!-- WhatsApp iOS action sheet: transparent window (the sheet builds
+         its own grouped cards), dimmed backdrop, slide-up. -->
+    <style name="Theme.MeshMessenger.ActionSheet"
+        parent="Theme.AppCompat.DayNight.Dialog">
+        <item name="colorAccent">@color/ios_blue</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:backgroundDimAmount">0.4</item>
+        <item name="android:windowAnimationStyle">@style/Animation.MeshSheet</item>
+        <item name="android:textColorPrimary">@color/ios_label</item>
+        <item name="android:textColorSecondary">@color/ios_secondary_label</item>
     </style>
 
     <style name="Widget.MeshSheet.Button"
         parent="Widget.AppCompat.Button.ButtonBar.AlertDialog">
         <item name="android:textColor">@color/ios_blue</item>
-        <item name="android:textSize">16sp</item>
+        <item name="android:textSize">17sp</item>
         <item name="android:textAllCaps">false</item>
+        <item name="android:background">@drawable/bg_wa_alert_button</item>
+        <item name="android:minHeight">50dp</item>
+        <item name="android:minWidth">64dp</item>
     </style>
 
     <style name="Animation.MeshSheet" parent="@android:style/Animation">
@@ -47,24 +67,30 @@
         <item name="android:windowExitAnimation">@anim/sheet_exit</item>
     </style>
 
-    <!-- Flat pill input for every dialog text field (programmatic
-         EditTexts in dialogs pick this up from the dialog theme;
-         layout inputs keep their own explicit backgrounds). -->
-    <style name="Widget.Mesh.EditText" parent="Widget.AppCompat.EditText">
-        <item name="android:background">@drawable/bg_dialog_input</item>
-        <item name="android:minHeight">52dp</item>
-        <item name="android:paddingStart">18dp</item>
-        <item name="android:paddingTop">14dp</item>
-        <item name="android:paddingEnd">18dp</item>
-        <item name="android:paddingBottom">14dp</item>
-        <item name="android:textColor">@color/ios_label</item>
-        <item name="android:textColorHint">@color/ios_secondary_label</item>
+    <style name="Animation.MeshAlert" parent="@android:style/Animation">
+        <item name="android:windowEnterAnimation">@anim/wa_alert_enter</item>
+        <item name="android:windowExitAnimation">@anim/wa_alert_exit</item>
     </style>
 
-    <!-- Switch: frosted thumb, blue-glass track when on. -->
+    <!-- Flat grouped-fill input for dialog text fields (programmatic
+         EditTexts in dialogs pick this up from the dialog theme). -->
+    <style name="Widget.Mesh.EditText" parent="Widget.AppCompat.EditText">
+        <item name="android:background">@drawable/bg_dialog_input</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:paddingStart">14dp</item>
+        <item name="android:paddingTop">12dp</item>
+        <item name="android:paddingEnd">14dp</item>
+        <item name="android:paddingBottom">12dp</item>
+        <item name="android:textColor">@color/ios_label</item>
+        <item name="android:textColorHint">@color/ios_secondary_label</item>
+        <item name="android:textSize">17sp</item>
+    </style>
+
+    <!-- iOS switch: white knob, bright-green track when on. -->
     <style name="Widget.Mesh.Switch"
         parent="Widget.AppCompat.CompoundButton.Switch">
         <item name="thumbTint">@color/switch_thumb</item>
         <item name="trackTint">@color/switch_track</item>
+        <item name="showText">false</item>
     </style>
 </resources>

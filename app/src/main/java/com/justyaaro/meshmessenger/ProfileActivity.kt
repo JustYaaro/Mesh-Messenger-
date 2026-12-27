@@ -8,68 +8,78 @@ import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.View
-import android.widget.Button
 import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
 
 /**
- * iOS Settings-style profile page: display name + everything about your
- * Mesh ID in grouped inset cards.
+ * WhatsApp iOS profile page: grouped background, flat inset cards,
+ * inline title with Done. Edits auto-save as you type (and on pause);
+ * Done simply leaves — in setup mode it validates the name, marks
+ * welcome seen and enters the chat list, exactly as before.
  *
- * In setup mode (first launch, after the welcome page) a display name is
- * required and Continue leads into the chat list. Later the Profile tab
- * in MainActivity covers day-to-day edits; this screen remains for setup
- * and direct opens.
+ * The Mesh ID is shown once, small, under the name in the header card;
+ * My QR Code / Copy ID / Share ID are chevron rows.
  */
 class ProfileActivity : SecureActivity() {
 
     private lateinit var nameInput: EditText
+    private lateinit var aboutInput: EditText
     private lateinit var avatarView: TextView
     private lateinit var nameDisplay: TextView
     private var setupMode = false
 
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_profile)
-        Glass.applyAurora(this)
 
         setupMode = intent.getBooleanExtra(EXTRA_SETUP, false)
 
         val myId = Identity.myId(this)
         nameInput = findViewById(R.id.profileNameInput)
+        aboutInput = findViewById(R.id.profileAboutInput)
         avatarView = findViewById(R.id.profileAvatar)
         nameDisplay = findViewById(R.id.profileNameDisplay)
         val title = findViewById<TextView>(R.id.profileTitle)
-        val subtitle = findViewById<TextView>(R.id.profileSubtitle)
-        val saveButton = findViewById<Button>(R.id.profileSaveButton)
+        val done = findViewById<TextView>(R.id.profileDone)
         val back = findViewById<View>(R.id.profileBack)
 
         title.text = getString(
             if (setupMode) R.string.setup_title else R.string.profile_title
         )
-        subtitle.text = if (setupMode) {
-            getString(R.string.setup_subtitle)
-        } else {
-            getString(R.string.profile_subtitle)
-        }
-        saveButton.text = getString(
-            if (setupMode) R.string.continue_label else R.string.save
-        )
-        back.visibility = if (setupMode) View.GONE else View.VISIBLE
+        back.visibility = if (setupMode) View.INVISIBLE else View.VISIBLE
         back.setOnClickListener { finish() }
+        done.setOnClickListener { done() }
 
         nameInput.setText(Identity.myName(this))
-        findViewById<TextView>(R.id.profileIdText).text = Identity.format(myId)
+        aboutInput.setText(Identity.myAbout(this))
         findViewById<TextView>(R.id.profileIdSmall).text = Identity.format(myId)
         refreshHeader()
+
+        // Auto-save: every keystroke persists (blank name never
+        // overwrites the saved one; Done/setup still validates).
         nameInput.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun afterTextChanged(s: Editable?) = refreshHeader()
+            override fun afterTextChanged(s: Editable?) {
+                val name = s?.toString()?.trim().orEmpty()
+                if (name.isNotEmpty()) Identity.setMyName(this@ProfileActivity, name)
+                refreshHeader()
+            }
+        })
+        aboutInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                Identity.setMyAbout(
+                    this@ProfileActivity, s?.toString().orEmpty()
+                )
+            }
         })
 
+        findViewById<View>(R.id.profileQrRow).setOnClickListener {
+            startActivity(Intent(this, QrActivity::class.java))
+        }
         findViewById<View>(R.id.profileCopyRow).setOnClickListener {
             val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             clipboard.setPrimaryClip(
@@ -78,20 +88,26 @@ class ProfileActivity : SecureActivity() {
             Toast.makeText(this, R.string.id_copied, Toast.LENGTH_SHORT).show()
         }
         findViewById<View>(R.id.profileShareRow).setOnClickListener {
-            val share = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(
-                    Intent.EXTRA_TEXT,
-                    getString(R.string.share_id_text, Identity.format(myId))
-                )
-            }
-            startActivity(Intent.createChooser(share, getString(R.string.share_my_id)))
+            InviteShare.shareMyId(this)
         }
-        Glass.pressable(saveButton, 0.97f)
+        Glass.pressable(done, 0.94f)
         Glass.pressable(back, 0.94f)
+        Glass.pressable(findViewById(R.id.profileQrRow), 0.98f)
         Glass.pressable(findViewById(R.id.profileCopyRow), 0.98f)
         Glass.pressable(findViewById(R.id.profileShareRow), 0.98f)
-        saveButton.setOnClickListener { save() }
+    }
+
+    override fun onPause() {
+        // Belt and braces for auto-save if the app is backgrounded
+        // mid-edit; blank name still never overwrites.
+        if (::nameInput.isInitialized) {
+            val name = nameInput.text.toString().trim()
+            if (name.isNotEmpty()) Identity.setMyName(this, name)
+        }
+        if (::aboutInput.isInitialized) {
+            Identity.setMyAbout(this, aboutInput.text.toString())
+        }
+        super.onPause()
     }
 
     private fun refreshHeader() {
@@ -101,7 +117,7 @@ class ProfileActivity : SecureActivity() {
         Avatar.bind(avatarView, name.ifBlank { "?" }, Identity.myId(this))
     }
 
-    private fun save() {
+    private fun done() {
         val name = nameInput.text.toString().trim()
         if (name.isEmpty()) {
             Toast.makeText(this, R.string.enter_display_name, Toast.LENGTH_SHORT).show()
@@ -109,6 +125,7 @@ class ProfileActivity : SecureActivity() {
             return
         }
         Identity.setMyName(this, name)
+        Identity.setMyAbout(this, aboutInput.text.toString())
         refreshHeader()
         if (setupMode) {
             Identity.markWelcomeSeen(this)
@@ -116,11 +133,8 @@ class ProfileActivity : SecureActivity() {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
             }
             startActivity(intent)
-            finish()
-        } else {
-            Toast.makeText(this, R.string.profile_saved, Toast.LENGTH_SHORT).show()
-            finish()
         }
+        finish()
     }
 
     companion object {

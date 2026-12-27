@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- WhatsApp iOS alert: solid 14dp card, dimmed backdrop, fade/settle.
+         Buttons are teal 17sp on flat pressed rows (see button style). -->
     <style name="Theme.MeshMessenger.AlertDialog"
         parent="Theme.AppCompat.DayNight.Dialog.Alert">
         <item name="colorAccent">@color/ios_blue</item>
-        <item name="android:windowBackground">@drawable/bg_sheet</item>
+        <item name="android:windowBackground">@drawable/bg_wa_alert</item>
         <item name="android:windowIsTranslucent">true</item>
         <item name="android:backgroundDimEnabled">true</item>
-        <item name="android:backgroundDimAmount">0.26</item>
-        <item name="android:windowBlurBehindEnabled">true</item>
-        <item name="android:windowBlurBehindRadius">28dp</item>
-        <item name="android:windowAnimationStyle">@style/Animation.MeshSheet</item>
+        <item name="android:backgroundDimAmount">0.4</item>
+        <item name="android:windowAnimationStyle">@style/Animation.MeshAlert</item>
         <item name="android:textColorPrimary">@color/ios_label</item>
         <item name="android:textColorSecondary">@color/ios_secondary_label</item>
         <item name="buttonBarButtonStyle">@style/Widget.MeshSheet.Button</item>
@@ -17,5 +17,7 @@
         <item name="android:listSelector">@drawable/bg_glass_list_selector</item>
         <item name="android:listDivider">@drawable/bg_hairline</item>
         <item name="android:textColorHint">@color/ios_secondary_label</item>
+        <item name="colorControlActivated">@color/wa_primary</item>
+        <item name="switchStyle">@style/Widget.Mesh.Switch</item>
     </style>
 </resources>
