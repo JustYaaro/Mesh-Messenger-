@@ -215,6 +215,16 @@ class MainActivity : SecureActivity() {
         icons.forEachIndexed { i, id ->
             findViewById<ImageView>(id).setColorFilter(if (i == tab) blue else gray)
         }
+        // Liquid Glass selected capsule inside the floating tab bar.
+        listOf(R.id.tabChats, R.id.tabNearby, R.id.tabYou)
+            .forEachIndexed { i, id ->
+                val tabView = findViewById<View>(id)
+                if (i == tab) {
+                    tabView.setBackgroundResource(R.drawable.bg_tab_capsule)
+                } else {
+                    tabView.background = null
+                }
+            }
         labels.forEachIndexed { i, id ->
             val label = findViewById<TextView>(id)
             label.setTextColor(if (i == tab) blue else gray)

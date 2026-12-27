@@ -361,7 +361,7 @@ object Glass {
             canvas.drawRect(0f, 0f, w, h, paint)
             if (subtle) {
                 val step = 56f * (w / 1080f).coerceAtLeast(0.6f)
-                paint.color = if (dark) 0x14FFFFFF else 0x14000000
+                paint.color = if (dark) 0x0DFFFFFF else 0x0D000000
                 paint.style = Paint.Style.STROKE
                 paint.strokeWidth = 1.2f
                 var row = 0

@@ -32,10 +32,10 @@
     <!-- Apple iOS 26 glass v5 tokens: glass = floating chrome only; surface_* = flat content -->
     <color name="glass_specular">#E6FFFFFF</color>
     <color name="glass_edge_shadow">#14000000</color>
-    <color name="glass_strong_top">#F2F7F8FA</color>
-    <color name="glass_strong_bottom">#E6F0F2F5</color>
-    <color name="glass_soft_top">#E6FFFFFF</color>
-    <color name="glass_soft_bottom">#D9F0F2F5</color>
+    <color name="glass_strong_top">#C7FFFFFF</color>
+    <color name="glass_strong_bottom">#B3EEF1F4</color>
+    <color name="glass_soft_top">#8CFFFFFF</color>
+    <color name="glass_soft_bottom">#73E9EDEF</color>
     <color name="glass_pressed">#F5F6F6</color>
     <color name="surface_solid">#FFFFFF</color>
     <color name="surface_pressed">#F5F6F6</color>

@@ -1,26 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- WhatsApp iOS chat screen: flat header, flat beige/dark wallpaper
-     (painted in ChatActivity, no aurora/glass), flat composer bar.
-     The encryption notice is the first item inside the scrolling
-     list (see MessagesAdapter), not a fixed banner. -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- WhatsApp on iOS 26: messages scroll under floating Liquid Glass
+     chrome (header pill + one glass composer container); bubbles stay
+     flat WhatsApp colours. Icons are downloaded Lucide assets
+     (ic_wa_*), not code-drawn glyphs. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/chatRoot"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:orientation="vertical">
+    android:layout_height="match_parent">
 
     <!-- Plain header: back chevron, avatar, name + online/last-seen
          status, video + voice icons on the right. No glass pills. -->
     <LinearLayout
+        android:id="@+id/chatHeader"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:background="@color/ios_nav_bg"
+        android:layout_height="52dp"
+        android:layout_gravity="top"
+        android:layout_marginStart="10dp"
+        android:layout_marginTop="8dp"
+        android:layout_marginEnd="10dp"
+        android:background="@drawable/bg_liquid_pill"
+        android:elevation="10dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingStart="4dp"
-        android:paddingTop="6dp"
-        android:paddingEnd="8dp"
-        android:paddingBottom="6dp">
+        android:paddingEnd="8dp">
 
         <FrameLayout
             android:id="@+id/backButton"
@@ -36,7 +39,7 @@
                 android:layout_height="26dp"
                 android:layout_gravity="center"
                 android:contentDescription="@string/back"
-                android:src="@drawable/ic_chevron_left"
+                android:src="@drawable/ic_wa_chevron_left"
                 android:tint="@color/ios_label" />
         </FrameLayout>
 
@@ -95,7 +98,9 @@
             android:layout_height="44dp"
             android:background="?android:attr/selectableItemBackgroundBorderless"
             android:contentDescription="Video call"
-            android:padding="9dp" />
+            android:padding="9dp"
+            android:src="@drawable/ic_wa_video"
+            android:tint="@color/ios_label" />
 
         <ImageButton
             android:id="@+id/voiceCallButton"
@@ -103,37 +108,38 @@
             android:layout_height="44dp"
             android:background="?android:attr/selectableItemBackgroundBorderless"
             android:contentDescription="Voice call"
-            android:padding="10dp" />
+            android:padding="10dp"
+            android:src="@drawable/ic_wa_phone"
+            android:tint="@color/ios_label" />
     </LinearLayout>
-
-    <View
-        android:layout_width="match_parent"
-        android:layout_height="0.5dp"
-        android:background="@color/ios_separator" />
 
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/messagesList"
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
+        android:layout_height="match_parent"
         android:clipToPadding="false"
         android:paddingStart="12dp"
-        android:paddingTop="6dp"
+        android:paddingTop="72dp"
         android:paddingEnd="12dp"
-        android:paddingBottom="8dp" />
+        android:paddingBottom="92dp" />
 
     <!-- Reply / edit bar, WhatsApp style: accent edge + quoted text. -->
     <LinearLayout
         android:id="@+id/replyBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@color/ios_nav_bg"
+        android:layout_gravity="bottom"
+        android:layout_marginStart="10dp"
+        android:layout_marginEnd="10dp"
+        android:layout_marginBottom="84dp"
+        android:background="@drawable/bg_liquid_bar"
+        android:elevation="10dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingStart="12dp"
-        android:paddingTop="6dp"
+        android:paddingTop="8dp"
         android:paddingEnd="6dp"
-        android:paddingBottom="6dp"
+        android:paddingBottom="8dp"
         android:visibility="gone">
 
         <View
@@ -165,25 +171,27 @@
             android:textSize="16sp" />
     </LinearLayout>
 
-    <View
-        android:layout_width="match_parent"
-        android:layout_height="0.5dp"
-        android:background="@color/ios_separator" />
-
     <!-- WhatsApp iOS composer on a flat bar: + (attach) on the left,
          rounded field with the sticker/emoji icon inside its right
          edge, camera then mic on the right. While typing the camera
          hides and the mic becomes a paper-plane send button. -->
     <LinearLayout
+        android:id="@+id/composerBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@color/ios_nav_bg"
+        android:layout_gravity="bottom"
+        android:layout_marginStart="10dp"
+        android:layout_marginEnd="10dp"
+        android:layout_marginBottom="10dp"
+        android:background="@drawable/bg_liquid_bar"
+        android:elevation="12dp"
         android:gravity="bottom"
+        android:minHeight="56dp"
         android:orientation="horizontal"
-        android:paddingStart="6dp"
+        android:paddingStart="4dp"
         android:paddingTop="6dp"
-        android:paddingEnd="6dp"
-        android:paddingBottom="8dp">
+        android:paddingEnd="4dp"
+        android:paddingBottom="6dp">
 
         <ImageButton
             android:id="@+id/attachButton"
@@ -192,7 +200,7 @@
             android:background="?android:attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/attach"
             android:padding="9dp"
-            android:src="@drawable/ic_add"
+            android:src="@drawable/ic_wa_plus"
             android:tint="@color/ios_label" />
 
         <LinearLayout
@@ -233,7 +241,7 @@
                 android:background="?android:attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/emoji_label"
                 android:padding="8dp"
-                android:src="@drawable/ic_sticker"
+                android:src="@drawable/ic_wa_smile"
                 android:tint="@color/ios_secondary_label" />
         </LinearLayout>
 
@@ -244,7 +252,7 @@
             android:background="?android:attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/camera_label"
             android:padding="8dp"
-            android:src="@drawable/ic_camera"
+            android:src="@drawable/ic_wa_camera"
             android:tint="@color/ios_label" />
 
         <!-- Mic when empty, paper-plane send (green circle) when
@@ -256,7 +264,7 @@
             android:background="?android:attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/voice_label"
             android:padding="8dp"
-            android:src="@drawable/ic_mic"
+            android:src="@drawable/ic_wa_mic"
             android:tint="@color/ios_label" />
     </LinearLayout>
-</LinearLayout>
+</FrameLayout>

@@ -9,9 +9,6 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.PixelFormat
-import android.graphics.RectF
 import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -194,38 +191,24 @@ class ChatActivity : SecureActivity() {
         // Video/voice icons like WhatsApp, but honest: the mesh has
         // no live calls, so tapping explains and points at voice
         // notes instead of pretending to ring.
+        // Downloaded Lucide icon assets (ic_wa_*), tinted like SF Symbols.
         val videoButton = findViewById<ImageButton>(R.id.videoCallButton)
-        videoButton.setImageDrawable(HeaderIconDrawable(HeaderIconDrawable.Kind.VIDEO))
+        videoButton.setImageResource(R.drawable.ic_wa_video)
         videoButton.imageTintList = ColorStateList.valueOf(
             ContextCompat.getColor(this, R.color.ios_label)
         )
         videoButton.setOnClickListener { showNoCallsToast() }
         val voiceButton = findViewById<ImageButton>(R.id.voiceCallButton)
-        voiceButton.setImageDrawable(HeaderIconDrawable(HeaderIconDrawable.Kind.PHONE))
+        voiceButton.setImageResource(R.drawable.ic_wa_phone)
         voiceButton.imageTintList = ColorStateList.valueOf(
             ContextCompat.getColor(this, R.color.ios_label)
         )
         voiceButton.setOnClickListener { showNoCallsToast() }
-        // Composer field: flat white/dark pill, hairline edge.
-        findViewById<View>(R.id.composerField).background =
-            GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = 20f * resources.displayMetrics.density
-                setColor(
-                    if (Glass.isDark(this@ChatActivity)) {
-                        0xFF2A3942.toInt()
-                    } else {
-                        0xFFFFFFFF.toInt()
-                    }
-                )
-                setStroke(
-                    (0.75f * resources.displayMetrics.density).toInt()
-                        .coerceAtLeast(1),
-                    ContextCompat.getColor(
-                        this@ChatActivity, R.color.ios_separator
-                    )
-                )
-            }
+        Glass.pressable(findViewById(R.id.chatHeader), 0.99f)
+        Glass.pressable(findViewById(R.id.composerBar), 0.995f)
+        // Composer field is transparent: the floating Liquid Glass
+        // container (bg_liquid_bar in the layout) is the surface.
+        findViewById<View>(R.id.composerField).background = null
         subtitle = findViewById(R.id.chatSubtitle)
         findViewById<View>(R.id.backButton).setOnClickListener {
             finish()
@@ -331,19 +314,16 @@ class ChatActivity : SecureActivity() {
      * picked for this chat only tints that flat colour.
      */
     private fun applyWallpaper() {
+        // Exact WhatsApp wallpaper: beige #ECE5DD / dark #0B141A with
+        // the faint doodle-style motif, so the Liquid Glass header and
+        // composer pick the wallpaper up as they float over it.
         val dark = Glass.isDark(this)
-        val theme = Store.chatTheme(this, chatKey)
-        val base = if (dark) 0xFF0B141A.toInt() else 0xFFECE5DD.toInt()
-        val color = if (theme == ChatTheme.AURORA) {
-            base
-        } else {
-            blend(base, theme.accentEnd, if (dark) 0.14f else 0.10f)
-        }
-        window.setBackgroundDrawable(
-            android.graphics.drawable.ColorDrawable(color)
-        )
-        findViewById<View>(R.id.chatRoot).setBackgroundColor(color)
-        findViewById<View>(R.id.messagesList).setBackgroundColor(color)
+        val wallpaper = Glass.AuroraDrawable(dark, subtle = true)
+        window.setBackgroundDrawable(wallpaper)
+        findViewById<View>(R.id.chatRoot).background =
+            Glass.AuroraDrawable(dark, subtle = true)
+        findViewById<View>(R.id.messagesList)
+            .setBackgroundColor(Color.TRANSPARENT)
     }
 
     private fun blend(base: Int, tint: Int, fraction: Float): Int =
@@ -1066,9 +1046,7 @@ class ChatActivity : SecureActivity() {
         sendButtonHasText = hasText
         val density = resources.displayMetrics.density
         if (hasText) {
-            sendButton.setImageDrawable(
-                HeaderIconDrawable(HeaderIconDrawable.Kind.SEND_PLANE)
-            )
+            sendButton.setImageResource(R.drawable.ic_wa_send)
             sendButton.imageTintList =
                 ColorStateList.valueOf(Color.WHITE)
             sendButton.background = GradientDrawable().apply {
@@ -1092,7 +1070,7 @@ class ChatActivity : SecureActivity() {
                         marginEnd = (2f * density).toInt()
                     }
         } else {
-            sendButton.setImageResource(R.drawable.ic_mic)
+            sendButton.setImageResource(R.drawable.ic_wa_mic)
             sendButton.imageTintList = ColorStateList.valueOf(
                 ContextCompat.getColor(this, R.color.ios_label)
             )
@@ -1521,15 +1499,15 @@ class ChatActivity : SecureActivity() {
         )
         val tiles = mutableListOf(
             Tile(
-                R.drawable.ic_gallery, R.drawable.bg_feature_tile_blue,
+                R.drawable.ic_wa_image, R.drawable.bg_feature_tile_blue,
                 getString(R.string.attach_gallery)
             ) { photoLauncher.launch("image/*") },
             Tile(
-                R.drawable.ic_camera_white, R.drawable.bg_feature_tile_pink,
+                R.drawable.ic_wa_camera, R.drawable.bg_feature_tile_pink,
                 getString(R.string.camera_label)
             ) { cameraLauncher.launch(null) },
             Tile(
-                R.drawable.ic_location_pin, R.drawable.bg_feature_tile_teal,
+                R.drawable.ic_wa_map_pin, R.drawable.bg_feature_tile_teal,
                 getString(R.string.attach_location)
             ) {
                 withLocation { location ->
@@ -1555,7 +1533,7 @@ class ChatActivity : SecureActivity() {
             ) { showPollCreator() }
         }
         tiles += Tile(
-            R.drawable.ic_sticker, R.drawable.bg_feature_tile_green,
+            R.drawable.ic_wa_sticker, R.drawable.bg_feature_tile_green,
             getString(R.string.attach_sticker)
         ) { showStickerPicker() }
         if (channel == null) {
@@ -2704,7 +2682,7 @@ class ChatActivity : SecureActivity() {
                 return cached.constantState?.newDrawable() ?: cached
             }
             val density = context.resources.displayMetrics.density
-            val big = 9f * density
+            val big = 8f * density
             val tail = 2f * density
             val radii = floatArrayOf(big, big, big, big, big, big, big, big)
             if (firstInGroup) {
@@ -2715,30 +2693,18 @@ class ChatActivity : SecureActivity() {
                     radii[0] = tail; radii[1] = tail
                 }
             }
-            val base: GradientDrawable = when {
-                bubbleStyle == BubbleStyle.GRADIENT && outgoing ->
-                    GradientDrawable(
-                        GradientDrawable.Orientation.TL_BR,
-                        intArrayOf(theme.blobs(dark)[1], theme.accentEnd)
-                    )
-                bubbleStyle == BubbleStyle.GRADIENT -> {
-                    val blobs = theme.blobs(dark)
-                    GradientDrawable(
-                        GradientDrawable.Orientation.TL_BR,
-                        intArrayOf(
-                            withAlpha(blobs[0], if (dark) 0.55f else 0.45f),
-                            withAlpha(blobs[2], if (dark) 0.45f else 0.35f)
-                        )
-                    )
-                }
-                bubbleStyle == BubbleStyle.SOLID && outgoing ->
-                    GradientDrawable().apply { setColor(theme.accentEnd) }
-                outgoing -> GradientDrawable().apply {
-                    setColor(if (dark) 0xFF005C4B.toInt() else 0xFFD9FDD3.toInt())
-                }
-                else -> GradientDrawable().apply {
-                    setColor(if (dark) 0xFF1F2C34.toInt() else 0xFFFFFFFF.toInt())
-                }
+            // Always the exact WhatsApp flat bubble, whatever legacy
+            // bubble style/theme is stored: mine #D9FDD3 (dark
+            // #005C4B), theirs #FFFFFF (dark #1F2C34). No gradient.
+            val base: GradientDrawable = GradientDrawable().apply {
+                setColor(
+                    when {
+                        outgoing && dark -> 0xFF005C4B.toInt()
+                        outgoing -> 0xFFD9FDD3.toInt()
+                        dark -> 0xFF1F2C34.toInt()
+                        else -> 0xFFFFFFFF.toInt()
+                    }
+                )
             }
             base.cornerRadii = radii
             if (bubbleCache.size > 24) bubbleCache.clear()
@@ -2949,8 +2915,11 @@ class ChatActivity : SecureActivity() {
             if (isVoice) {
                 holder.voiceRow.visibility = View.VISIBLE
                 val playing = playingUid == message.uid
-                holder.voicePlay.text = if (playing) "❚❚" else "▶"
-                holder.voicePlay.setTextColor(
+                holder.voicePlay.setImageResource(
+                    if (playing) R.drawable.ic_wa_pause
+                    else R.drawable.ic_wa_play
+                )
+                holder.voicePlay.imageTintList = ColorStateList.valueOf(
                     ContextCompat.getColor(ctx, R.color.ios_blue)
                 )
                 holder.voicePlay.background = GradientDrawable().apply {
@@ -3136,7 +3105,7 @@ class ChatActivity : SecureActivity() {
                     // time + ticks sit on the same line, WhatsApp
                     // style, instead of overlapping the words.
                     holder.text.setPadding(
-                        0, 0, dp(if (message.outgoing) 76f else 58f), 0
+                        0, 0, dp(if (message.outgoing) 66f else 50f), 0
                     )
                 } else {
                     holder.text.setPadding(0, 0, 0, 0)
@@ -3268,11 +3237,14 @@ class ChatActivity : SecureActivity() {
                 )
             }
             holder.status.text = span
+            holder.status.visibility = View.VISIBLE
+            holder.status.elevation = 3f * density
+            holder.status.bringToFront()
             holder.status.setTextColor(
-                if (photoOverlay) {
-                    Color.WHITE
-                } else {
-                    ContextCompat.getColor(
+                when {
+                    photoOverlay -> Color.WHITE
+                    message.outgoing && dark -> 0xB3FFFFFF.toInt()
+                    else -> ContextCompat.getColor(
                         ctx, R.color.ios_secondary_label
                     )
                 }
@@ -3372,7 +3344,7 @@ class ChatActivity : SecureActivity() {
             val quote: TextView = view.findViewById(R.id.quoteText)
             val image: ImageView = view.findViewById(R.id.messageImage)
             val voiceRow: LinearLayout = view.findViewById(R.id.voiceRow)
-            val voicePlay: TextView = view.findViewById(R.id.voicePlay)
+            val voicePlay: ImageView = view.findViewById(R.id.voicePlay)
             val voiceWave: TextView = view.findViewById(R.id.voiceWave)
             val voiceDuration: TextView =
                 view.findViewById(R.id.voiceDuration)
@@ -3386,109 +3358,6 @@ class ChatActivity : SecureActivity() {
             private const val VIEW_SECURITY = 0
             private const val VIEW_MESSAGE = 1
         }
-    }
-
-    /**
-     * WhatsApp header/composer glyphs drawn in code (video camera,
-     * phone handset, paper plane) since no drawables may be added.
-     * Stroke icons inherit the ImageButton tint; the plane is
-     * filled white on the green send circle.
-     */
-    private class HeaderIconDrawable(
-        private val kind: Kind
-    ) : Drawable() {
-
-        enum class Kind { VIDEO, PHONE, SEND_PLANE }
-
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeCap = Paint.Cap.ROUND
-            strokeJoin = Paint.Join.ROUND
-        }
-        private var alphaValue = 255
-        private var tintColor: Int? = null
-
-        override fun draw(canvas: Canvas) {
-            val b = bounds
-            if (b.isEmpty) return
-            val w = b.width().toFloat()
-            val h = b.height().toFloat()
-            paint.alpha = alphaValue
-            tintColor?.let { paint.color = it }
-            paint.strokeWidth = w * 0.085f
-            when (kind) {
-                Kind.VIDEO -> {
-                    paint.style = Paint.Style.STROKE
-                    val body = RectF(
-                        b.left + w * 0.06f, b.top + h * 0.28f,
-                        b.left + w * 0.62f, b.top + h * 0.72f
-                    )
-                    canvas.drawRoundRect(body, w * 0.10f, w * 0.10f, paint)
-                    val wedge = Path().apply {
-                        moveTo(b.left + w * 0.62f, b.top + h * 0.44f)
-                        lineTo(b.left + w * 0.94f, b.top + h * 0.30f)
-                        lineTo(b.left + w * 0.94f, b.top + h * 0.70f)
-                        lineTo(b.left + w * 0.62f, b.top + h * 0.56f)
-                    }
-                    canvas.drawPath(wedge, paint)
-                }
-                Kind.PHONE -> {
-                    paint.style = Paint.Style.STROKE
-                    val handset = Path().apply {
-                        moveTo(b.left + w * 0.30f, b.top + h * 0.14f)
-                        cubicTo(
-                            b.left + w * 0.14f, b.top + h * 0.30f,
-                            b.left + w * 0.20f, b.top + h * 0.52f,
-                            b.left + w * 0.36f, b.top + h * 0.68f
-                        )
-                        cubicTo(
-                            b.left + w * 0.52f, b.top + h * 0.84f,
-                            b.left + w * 0.74f, b.top + h * 0.90f,
-                            b.left + w * 0.88f, b.top + h * 0.82f
-                        )
-                    }
-                    canvas.drawPath(handset, paint)
-                    // Earpiece / mouthpiece caps.
-                    canvas.drawLine(
-                        b.left + w * 0.20f, b.top + h * 0.22f,
-                        b.left + w * 0.38f, b.top + h * 0.14f, paint
-                    )
-                    canvas.drawLine(
-                        b.left + w * 0.74f, b.top + h * 0.74f,
-                        b.left + w * 0.90f, b.top + h * 0.86f, paint
-                    )
-                }
-                Kind.SEND_PLANE -> {
-                    paint.style = Paint.Style.FILL
-                    val plane = Path().apply {
-                        moveTo(b.left + w * 0.08f, b.top + h * 0.52f)
-                        lineTo(b.left + w * 0.94f, b.top + h * 0.10f)
-                        lineTo(b.left + w * 0.62f, b.top + h * 0.94f)
-                        lineTo(b.left + w * 0.46f, b.top + h * 0.64f)
-                        close()
-                    }
-                    canvas.drawPath(plane, paint)
-                }
-            }
-        }
-
-        override fun setAlpha(alpha: Int) {
-            alphaValue = alpha
-            invalidateSelf()
-        }
-
-        override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) {
-            paint.colorFilter = colorFilter
-            invalidateSelf()
-        }
-
-        override fun setTint(tintColor: Int) {
-            this.tintColor = tintColor
-            invalidateSelf()
-        }
-
-        @Deprecated("Deprecated in Java")
-        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
     }
 
     companion object {

@@ -1,12 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- WhatsApp iOS home: Chats / Nearby / You (Profile + Settings merged).
-     Flat backgrounds only: white chat list, grouped gray Nearby/You.
-     No aurora, no glass on content. -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- WhatsApp iOS 26 home: Chats / Nearby / You, content flat,
+     floating Liquid Glass tab bar over it. Icons are downloaded
+     Lucide assets (ic_wa_*). -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/ios_bg"
-    android:orientation="vertical">
+    android:background="@color/ios_bg">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
 
     <!-- ===== Chats tab ===== -->
     <LinearLayout
@@ -40,11 +44,11 @@
                 android:id="@+id/addContactButton"
                 android:layout_width="36dp"
                 android:layout_height="36dp"
-                android:background="@drawable/bg_send_circle"
+                android:background="@drawable/bg_glass_circle"
                 android:contentDescription="@string/add_contact_title"
                 android:padding="8dp"
-                android:src="@drawable/ic_compose"
-                android:tint="#FFFFFF" />
+                android:src="@drawable/ic_wa_compose"
+                android:tint="@color/ios_label" />
         </LinearLayout>
 
         <!-- Search: 36dp pill, no status subtitle under the title. -->
@@ -64,7 +68,7 @@
                 android:layout_width="16dp"
                 android:layout_height="16dp"
                 android:contentDescription="@string/search_hint"
-                android:src="@drawable/ic_search" />
+                android:src="@drawable/ic_wa_search" />
 
             <EditText
                 android:id="@+id/searchInput"
@@ -213,7 +217,7 @@
             android:layout_height="0dp"
             android:layout_weight="1"
             android:clipToPadding="false"
-            android:paddingBottom="10dp" />
+            android:paddingBottom="96dp" />
     </LinearLayout>
 
     <!-- ===== Nearby tab (grouped) ===== -->
@@ -233,7 +237,7 @@
             android:paddingStart="16dp"
             android:paddingTop="12dp"
             android:paddingEnd="16dp"
-            android:paddingBottom="28dp" />
+            android:paddingBottom="104dp" />
     </ScrollView>
 
     <!-- ===== You tab: Profile + Settings merged (grouped) ===== -->
@@ -252,7 +256,7 @@
             android:paddingStart="16dp"
             android:paddingTop="12dp"
             android:paddingEnd="16dp"
-            android:paddingBottom="28dp">
+            android:paddingBottom="104dp">
 
             <TextView
                 android:layout_width="wrap_content"
@@ -631,24 +635,24 @@
         </LinearLayout>
     </ScrollView>
 
-    <!-- ===== Flat WhatsApp iOS tab bar: Chats / Nearby / You ===== -->
+    </LinearLayout>
+
+    <!-- ===== Floating Liquid Glass tab bar (WhatsApp iOS 26) ===== -->
     <LinearLayout
+        android:id="@+id/tabBar"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:background="@color/ios_card"
-        android:orientation="vertical">
-
-        <View
-            android:layout_width="match_parent"
-            android:layout_height="0.5dp"
-            android:background="@color/ios_separator" />
-
-        <LinearLayout
-            android:id="@+id/tabBar"
-            android:layout_width="match_parent"
-            android:layout_height="56dp"
-            android:orientation="horizontal"
-            android:paddingBottom="4dp">
+        android:layout_height="62dp"
+        android:layout_gravity="bottom"
+        android:layout_marginStart="18dp"
+        android:layout_marginEnd="18dp"
+        android:layout_marginBottom="12dp"
+        android:background="@drawable/bg_liquid_bar"
+        android:elevation="14dp"
+        android:orientation="horizontal"
+        android:paddingStart="6dp"
+        android:paddingTop="5dp"
+        android:paddingEnd="6dp"
+        android:paddingBottom="5dp">
 
             <LinearLayout
                 android:id="@+id/tabChats"
@@ -670,7 +674,7 @@
                         android:layout_height="26dp"
                         android:layout_gravity="center"
                         android:contentDescription="@string/tab_chats"
-                        android:src="@drawable/ic_tab_chats" />
+                        android:src="@drawable/ic_wa_tab_chats" />
 
                     <TextView
                         android:id="@+id/tabChatsBadge"
@@ -716,7 +720,7 @@
                         android:layout_height="26dp"
                         android:layout_gravity="center"
                         android:contentDescription="@string/tab_nearby"
-                        android:src="@drawable/ic_tab_nearby" />
+                        android:src="@drawable/ic_wa_tab_nearby" />
                 </FrameLayout>
 
                 <TextView
@@ -747,7 +751,7 @@
                         android:layout_height="26dp"
                         android:layout_gravity="center"
                         android:contentDescription="@string/you"
-                        android:src="@drawable/ic_tab_profile" />
+                        android:src="@drawable/ic_wa_tab_you" />
                 </FrameLayout>
 
                 <TextView
@@ -758,5 +762,5 @@
                     android:textSize="10sp" />
             </LinearLayout>
         </LinearLayout>
-    </LinearLayout>
-</LinearLayout>
+    
+</FrameLayout>
