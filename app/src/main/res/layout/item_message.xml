@@ -77,11 +77,11 @@
             android:layout_height="wrap_content"
             android:elevation="1dp"
             android:lineSpacingMultiplier="1.15"
-            android:paddingStart="15dp"
-            android:paddingTop="9dp"
-            android:paddingEnd="15dp"
-            android:paddingBottom="10dp"
-            android:textSize="17sp" />
+            android:paddingStart="9dp"
+            android:paddingTop="6dp"
+            android:paddingEnd="9dp"
+            android:paddingBottom="8dp"
+            android:textSize="16sp" />
 
         <TextView
             android:id="@+id/reactionText"

@@ -235,7 +235,7 @@ class MainActivity : SecureActivity() {
         // of times a session, so the pane swaps instantly and only
         // the capsule slide shows where you landed.
         val blue = ContextCompat.getColor(this, R.color.ios_blue)
-        val gray = Color.parseColor("#8E8E93")
+        val gray = Color.parseColor("#8696A0")
         val icons = listOf(
             R.id.tabChatsIcon, R.id.tabProfileIcon,
             R.id.tabNearbyIcon, R.id.tabSettingsIcon
@@ -390,13 +390,13 @@ class MainActivity : SecureActivity() {
                 text = label
                 textSize = 14f
                 setTextColor(
-                    if (selected) Color.WHITE
+                    if (selected) ContextCompat.getColor(this@MainActivity, R.color.ios_label)
                     else ContextCompat.getColor(
                         this@MainActivity, R.color.ios_label
                     )
                 )
                 setBackgroundResource(
-                    if (selected) R.drawable.bg_send_circle
+                    if (selected) R.drawable.bg_filter_selected
                     else R.drawable.bg_glass_chip
                 )
                 elevation = dp(0).toFloat()
@@ -1942,7 +1942,7 @@ class MainActivity : SecureActivity() {
                 states,
                 intArrayOf(
                     ContextCompat.getColor(this@MainActivity, R.color.ios_green),
-                    Color.parseColor("#8E8E93")
+                    Color.parseColor("#8696A0")
                 )
             )
             setOnCheckedChangeListener { _, checked -> onChange(checked) }

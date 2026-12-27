@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Flat content surface (unified system v4: no glass on content). -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <corners android:radius="22dp" />
+    <corners android:radius="9dp" />
     <solid android:color="@color/ios_bubble_out" />
 </shape>

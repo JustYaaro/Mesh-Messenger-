@@ -30,7 +30,7 @@
                 android:letterSpacing="-0.01"
                 android:text="@string/contacts_title"
                 android:textColor="@color/ios_label"
-                android:textSize="28sp"
+                android:textSize="34sp"
                 android:textStyle="bold" />
 
             <ImageButton

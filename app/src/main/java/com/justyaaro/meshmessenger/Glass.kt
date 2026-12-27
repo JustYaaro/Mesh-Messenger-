@@ -310,20 +310,8 @@ object Glass {
         }
 
         fun start() {
-            if (running) return
-            if (!Settings.animatedAurora(activity) ||
-                reducedMotion(activity)
-            ) {
-                // Static aurora, but still tint by current activity once.
-                drawable.intensity = AuroraMath.intensity(
-                    peers, packets, Settings.fastMode(activity)
-                )
-                drawable.invalidateSelf()
-                return
-            }
-            running = true
-            lastTickMs = System.currentTimeMillis()
-            handler.post(tick)
+            // WhatsApp-style wallpaper is static; no redraw loop.
+            drawable.invalidateSelf()
         }
 
         fun stop() {
@@ -362,57 +350,34 @@ object Glass {
             paint.alpha = 255
             paint.color = Color.WHITE
 
-            // Base wash.
-            paint.shader = LinearGradient(
-                0f, 0f, 0f, h,
-                if (dark) 0xFF0A0E1E.toInt() else 0xFFF4F7FF.toInt(),
-                if (dark) 0xFF05070F.toInt() else 0xFFE7EEFB.toInt(),
-                Shader.TileMode.CLAMP
-            )
-            canvas.drawRect(0f, 0f, w, h, paint)
-
-            // Aurora blobs the glass can refract. Alpha and drift
-            // follow mesh activity via intensity; subtle (chat) keeps
-            // them quieter so bubbles stay readable.
-            val blobs = theme.blobs(dark)
-            val strength = (if (subtle) 0.4f else 0.7f) *
-                (0.72f + 0.5f * intensity.coerceIn(0f, 1f))
-            val drift = AuroraMath.driftPx(w, intensity)
-            val baseAlpha = if (dark) 115 else 95
-            blob(
-                canvas,
-                w * 0.08f + sin(phase) * drift,
-                h * 0.04f + cos(phase * 0.8f) * drift,
-                w * 0.85f, blobs[0], baseAlpha * strength
-            )
-            blob(
-                canvas,
-                w * 0.98f + cos(phase * 0.7f) * drift,
-                h * 0.16f + sin(phase * 0.9f) * drift,
-                w * 0.8f, blobs[1], (baseAlpha - 12) * strength
-            )
-            blob(
-                canvas,
-                w * 0.02f + sin(phase * 0.6f + 2f) * drift,
-                h * 0.88f + cos(phase * 0.75f) * drift,
-                w * 0.9f, blobs[2], (baseAlpha - 18) * strength
-            )
-            blob(
-                canvas,
-                w * 0.95f + cos(phase * 0.85f + 1f) * drift,
-                h * 0.96f + sin(phase * 0.65f) * drift,
-                w * 0.75f, theme.accentEnd, (baseAlpha - 6) * strength
-            )
-
-            // Readability scrim over the aurora.
+            // WhatsApp-iOS-style wallpaper: warm beige (light) or
+            // deep teal-black (dark) with a faint original mesh-node
+            // motif. Chat screens get the patterned wallpaper; other
+            // screens stay plain like WhatsApp list/settings pages.
             paint.shader = null
-            paint.color = if (dark) {
-                Color.argb(if (subtle) 110 else 72, 3, 5, 12)
-            } else {
-                Color.argb(if (subtle) 118 else 80, 255, 255, 255)
+            paint.color = if (dark) 0xFF0B141A.toInt() else {
+                if (subtle) 0xFFECE5DD.toInt() else 0xFFFFFFFF.toInt()
             }
             canvas.drawRect(0f, 0f, w, h, paint)
-
+            if (subtle) {
+                val step = 56f * (w / 1080f).coerceAtLeast(0.6f)
+                paint.color = if (dark) 0x14FFFFFF else 0x14000000
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 1.2f
+                var row = 0
+                var y = step * 0.5f
+                while (y < h + step) {
+                    var x = if (row % 2 == 0) step * 0.5f else step
+                    while (x < w + step) {
+                        canvas.drawCircle(x, y, step * 0.10f, paint)
+                        canvas.drawLine(x, y, x + step * 0.5f, y + step * 0.5f, paint)
+                        x += step
+                    }
+                    y += step
+                    row++
+                }
+                paint.style = Paint.Style.FILL
+            }
             // Leave the paint opaque for the next draw (see above).
             paint.alpha = 255
             paint.color = Color.WHITE

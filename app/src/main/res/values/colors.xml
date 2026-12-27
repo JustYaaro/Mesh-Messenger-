@@ -1,46 +1,48 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- iOS 26 Liquid Glass palette (light) -->
-    <color name="ios_blue">#007AFF</color>
-    <color name="ios_blue_pressed">#0062CC</color>
-    <color name="ios_green">#34C759</color>
+    <!-- WhatsApp iOS-style palette (Mesh own branding) (light) -->
+    <color name="ios_blue">#008069</color>
+    <color name="ios_blue_pressed">#006B5A</color>
+    <color name="ios_green">#25D366</color>
     <color name="ios_red">#FF3B30</color>
     <color name="ios_orange">#FF9500</color>
     <color name="ios_purple">#AF52DE</color>
     <color name="ios_teal">#5AC8FA</color>
-    <color name="ios_bg">#EDF1FA</color>
-    <color name="ios_grouped_bg">#EDF1FA</color>
-    <color name="ios_card">#8CFFFFFF</color>
-    <color name="ios_label">#101014</color>
-    <color name="ios_secondary_label">#5F5F67</color>
-    <color name="ios_tertiary_label">#8E8E93</color>
-    <color name="ios_separator">#2E3C3C43</color>
-    <color name="ios_fill">#33767880</color>
-    <color name="ios_search_bg">#73FFFFFF</color>
-    <color name="ios_nav_bg">#66F6F8FF</color>
-    <color name="ios_bubble_out">#007AFF</color>
-    <color name="ios_bubble_in">#B8FFFFFF</color>
-    <color name="ios_bubble_in_text">#101014</color>
+    <color name="ios_bg">#FFFFFF</color>
+    <color name="ios_grouped_bg">#F0F2F5</color>
+    <color name="ios_card">#FFFFFF</color>
+    <color name="ios_label">#111B21</color>
+    <color name="ios_secondary_label">#667781</color>
+    <color name="ios_tertiary_label">#8696A0</color>
+    <color name="ios_separator">#E9EDEF</color>
+    <color name="ios_fill">#F0F2F5</color>
+    <color name="ios_search_bg">#F0F2F5</color>
+    <color name="ios_nav_bg">#F7F8FA</color>
+    <color name="ios_bubble_out">#D9FDD3</color>
+    <color name="ios_bubble_in">#FFFFFF</color>
+    <color name="ios_bubble_in_text">#111B21</color>
     <color name="ic_launcher_background">#2E7CF6</color>
     <!-- Liquid Glass materials -->
-    <color name="glass_fill_strong">#D9FFFFFF</color>
-    <color name="glass_stroke">#B3FFFFFF</color>
+    <color name="glass_fill_strong">#F2FFFFFF</color>
+    <color name="glass_stroke">#E9EDEF</color>
     <color name="glass_sheen">#59FFFFFF</color>
-    <color name="quote_fill">#2E5AC8FA</color>
+    <color name="quote_fill">#D9FDD3</color>
     <color name="quote_stroke">#4DFFFFFF</color>
 
     <!-- Apple iOS 26 glass v5 tokens: glass = floating chrome only; surface_* = flat content -->
     <color name="glass_specular">#E6FFFFFF</color>
     <color name="glass_edge_shadow">#14000000</color>
-    <color name="glass_strong_top">#D1FFFFFF</color>
-    <color name="glass_strong_bottom">#ADFFFFFF</color>
-    <color name="glass_soft_top">#99FFFFFF</color>
-    <color name="glass_soft_bottom">#73FFFFFF</color>
-    <color name="glass_pressed">#F2FFFFFF</color>
+    <color name="glass_strong_top">#F2F7F8FA</color>
+    <color name="glass_strong_bottom">#E6F0F2F5</color>
+    <color name="glass_soft_top">#E6FFFFFF</color>
+    <color name="glass_soft_bottom">#D9F0F2F5</color>
+    <color name="glass_pressed">#F5F6F6</color>
     <color name="surface_solid">#FFFFFF</color>
-    <color name="surface_pressed">#E9EEF6</color>
-    <color name="surface_chip">#EDF1F8</color>
-    <color name="surface_search">#E7ECF5</color>
-    <color name="surface_stroke">#1A3C3C43</color>
+    <color name="surface_pressed">#F5F6F6</color>
+    <color name="surface_chip">#F0F2F5</color>
+    <color name="surface_search">#F0F2F5</color>
+    <color name="surface_stroke">#E9EDEF</color>
     <color name="bubble_in_solid">#FFFFFF</color>
+    <color name="wa_chip_selected">#D9FDD3</color>
+    <color name="wa_tick_read">#53BDEB</color>
 </resources>

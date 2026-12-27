@@ -22,6 +22,17 @@ That link always serves the newest release — share it as-is. Installing a
 newer APK over the existing app updates it in place, keeping your Mesh ID,
 contacts and messages.
 
+## WhatsApp-iOS-style redesign (v7.3)
+
+Every page now follows the WhatsApp iOS look (clean-room UX patterns,
+Mesh Messenger's own logo and identity): white chat list with flat
+rows and green unread badges, pale-green filter chips, beige chat
+wallpaper with a faint mesh-node motif, light-green outgoing and
+white incoming bubbles with small tails, green send/mic button, and
+the matching dark theme (deep teal-black, dark-green outgoing
+bubbles). Mesh functionality, signing key and update-in-place
+behaviour are unchanged.
+
 ## QR-add one-way chat fix (v7.2)
 
 Scanning a friend's QR gave the scanner their key, so the scanner

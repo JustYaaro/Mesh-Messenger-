@@ -31,9 +31,9 @@ enum class ChatTheme(
 ) {
     AURORA(
         "aurora",
-        intArrayOf(0xFF5AC8FA.toInt(), 0xFFAF52DE.toInt(), 0xFF64D2FF.toInt()),
-        intArrayOf(0xFF0A84FF.toInt(), 0xFF7D3CFF.toInt(), 0xFF0E7C86.toInt()),
-        0xFF3FA9FF.toInt(), 0xFF0060DF.toInt()
+        intArrayOf(0xFF25D366.toInt(), 0xFF00A884.toInt(), 0xFFD9FDD3.toInt()),
+        intArrayOf(0xFF00A884.toInt(), 0xFF005C4B.toInt(), 0xFF0E7C86.toInt()),
+        0xFF25D366.toInt(), 0xFF008069.toInt()
     ),
     OCEAN(
         "ocean",

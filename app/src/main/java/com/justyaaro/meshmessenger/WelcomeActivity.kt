@@ -164,7 +164,7 @@ class WelcomeActivity : SecureActivity() {
                     android.graphics.drawable.GradientDrawable.Orientation
                         .TOP_BOTTOM,
                     if (selected) {
-                        intArrayOf(0xFF59B8FF.toInt(), 0xFF007AFF.toInt())
+                        intArrayOf(0xFF25D366.toInt(), 0xFF00A884.toInt())
                     } else {
                         intArrayOf(0x8CFFFFFF.toInt(), 0x59FFFFFF)
                     }
@@ -498,7 +498,7 @@ class MeshDiagramView(context: Context) : View(context) {
         0.14f to 0.62f, 0.40f to 0.30f, 0.64f to 0.66f, 0.88f to 0.34f
     )
     private val nodeColors = listOf(
-        0xFF007AFF.toInt(), 0xFFAF52DE.toInt(),
+        0xFF00A884.toInt(), 0xFFAF52DE.toInt(),
         0xFF00B8C9.toInt(), 0xFF34C759.toInt()
     )
 
@@ -524,7 +524,7 @@ class MeshDiagramView(context: Context) : View(context) {
         // Links.
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 2f * density
-        paint.color = if (dark) 0x59FFFFFF else 0x4D007AFF
+        paint.color = if (dark) 0x59FFFFFF else 0x4D00A884
         for (i in 0 until nodes.size - 1) {
             canvas.drawLine(
                 nodes[i].first, nodes[i].second,
@@ -600,9 +600,9 @@ class MeshDiagramView(context: Context) : View(context) {
         val dotX = from.first + (to.first - from.first) * segmentT
         val arc = sin(segmentT * Math.PI).toFloat() * 26f * density
         val dotY = from.second + (to.second - from.second) * segmentT - arc
-        paint.color = 0x400A84FF
+        paint.color = 0x4000A884
         canvas.drawCircle(dotX, dotY, 13f * density, paint)
-        paint.color = 0xFF0A84FF.toInt()
+        paint.color = 0xFF00A884.toInt()
         canvas.drawCircle(dotX, dotY, 6f * density, paint)
         paint.color = Color.WHITE
         canvas.drawCircle(

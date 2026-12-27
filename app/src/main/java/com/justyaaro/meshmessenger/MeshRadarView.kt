@@ -144,7 +144,7 @@ class MeshRadarView(context: Context) : View(context) {
             val alpha = RadarMath.alphaForAge(now - node.lastSeenMs)
             val orbRadius = 17f * density
             val start = if (node.isContact) 0xFF5AC8FA.toInt() else 0xFFC39BFF.toInt()
-            val end = if (node.isContact) 0xFF007AFF.toInt() else 0xFFAF52DE.toInt()
+            val end = if (node.isContact) 0xFF00A884.toInt() else 0xFFAF52DE.toInt()
             paint.shader = RadialGradient(
                 x - orbRadius * 0.35f, y - orbRadius * 0.4f,
                 orbRadius * 1.5f,
@@ -207,7 +207,7 @@ class MeshRadarView(context: Context) : View(context) {
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = 2f * density
             paint.color = withAlpha(
-                if (pulse.relayed) 0xFF30D158.toInt() else 0xFF0A84FF.toInt(),
+                if (pulse.relayed) 0xFF30D158.toInt() else 0xFF00A884.toInt(),
                 1f - t
             )
             canvas.drawCircle(x, y, (17f + 26f * t) * density, paint)
@@ -225,7 +225,7 @@ class MeshRadarView(context: Context) : View(context) {
             paint.color = if (pulse.relayed) {
                 0xFF30D158.toInt()
             } else {
-                0xFF0A84FF.toInt()
+                0xFF00A884.toInt()
             }
             canvas.drawCircle(dotX, dotY, 4.5f * density, paint)
             paint.color = 0x66FFFFFF

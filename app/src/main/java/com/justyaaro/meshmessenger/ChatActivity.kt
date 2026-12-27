@@ -45,7 +45,7 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * iMessage-style chat: blue bubbles mine, gray theirs, reactions, replies,
+ * WhatsApp-iOS-style chat: green bubbles mine, white theirs, reactions, replies,
  * edit/delete, forward, typing indicator, and honest delivery states
  * (Waiting / Sent / Delivered / Read) driven only by real acks.
  */
@@ -2344,8 +2344,8 @@ class ChatActivity : SecureActivity() {
                 return cached.constantState?.newDrawable() ?: cached
             }
             val density = context.resources.displayMetrics.density
-            val big = 22f * density
-            val tail = 7f * density
+            val big = 9f * density
+            val tail = 2f * density
             val radii = if (outgoing) {
                 floatArrayOf(big, big, big, big, tail, tail, big, big)
             } else {
@@ -2359,13 +2359,9 @@ class ChatActivity : SecureActivity() {
                 base = when (bubbleStyle) {
                     // Slightly translucent so the aurora tints the
                     // glass; still deep enough for white text.
-                    BubbleStyle.GLASS -> GradientDrawable(
-                        GradientDrawable.Orientation.TOP_BOTTOM,
-                        intArrayOf(
-                            withAlpha(theme.accentStart, 0.94f),
-                            withAlpha(theme.accentEnd, 0.97f)
-                        )
-                    )
+                    BubbleStyle.GLASS -> GradientDrawable().apply {
+                        setColor(if (dark) 0xFF005C4B.toInt() else 0xFFD9FDD3.toInt())
+                    }
                     BubbleStyle.GRADIENT -> GradientDrawable(
                         GradientDrawable.Orientation.TL_BR,
                         intArrayOf(theme.blobs(dark)[1], theme.accentEnd)
@@ -2380,14 +2376,9 @@ class ChatActivity : SecureActivity() {
             } else {
                 val blobs = theme.blobs(dark)
                 base = when (bubbleStyle) {
-                    BubbleStyle.GLASS -> GradientDrawable(
-                        GradientDrawable.Orientation.TOP_BOTTOM,
-                        if (dark) {
-                            intArrayOf(0xE0454550.toInt(), 0xD12E2E36.toInt())
-                        } else {
-                            intArrayOf(0xF2FFFFFF.toInt(), 0xE6FFFFFF.toInt())
-                        }
-                    )
+                    BubbleStyle.GLASS -> GradientDrawable().apply {
+                        setColor(if (dark) 0xFF1F2C34.toInt() else 0xFFFFFFFF.toInt())
+                    }
                     BubbleStyle.GRADIENT -> GradientDrawable(
                         GradientDrawable.Orientation.TL_BR,
                         intArrayOf(
@@ -2396,7 +2387,7 @@ class ChatActivity : SecureActivity() {
                         )
                     )
                     BubbleStyle.SOLID -> GradientDrawable().apply {
-                        setColor(if (dark) 0xFF2C2C34.toInt() else 0xFFFFFFFF.toInt())
+                        setColor(if (dark) 0xFF1F2C34.toInt() else 0xFFFFFFFF.toInt())
                     }
                 }
                 base.setStroke(
@@ -2626,13 +2617,13 @@ class ChatActivity : SecureActivity() {
                 when {
                     message.kind == MsgKind.SOS && !message.deleted ->
                         ContextCompat.getColor(ctx, R.color.ios_red)
-                    message.outgoing && !message.deleted -> Color.WHITE
+                    message.outgoing && !message.deleted -> ContextCompat.getColor(ctx, R.color.ios_label)
                     else -> ContextCompat.getColor(
                         ctx, R.color.ios_bubble_in_text
                     )
                 }
             )
-            val maxWidth = (holder.itemView.resources.displayMetrics.widthPixels * 0.72f).toInt()
+            val maxWidth = (holder.itemView.resources.displayMetrics.widthPixels * 0.78f).toInt()
             holder.text.maxWidth = maxWidth
             holder.quote.maxWidth = maxWidth
 
